@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>晨報 · 订户入口</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f3eee3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12110f" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/favicon.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="晨報">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@400;700;900&family=Playfair+Display:ital,wght@1,400;1,700&family=UnifrakturMaguntia&display=swap" rel="stylesheet">
+  <script>
+    try { var t = JSON.parse(localStorage.getItem("morning:theme")); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <style>
+    :root {
+      --paper: #f3eee3; --paper-2: #e9e1cf; --ink: #17140f; --ink-2: #4b443a; --ink-3: #8a8171;
+      --hair: rgba(23, 20, 15, .18); --accent: #c41a2b; --accent-ink: #fff; --card: #f8f4ea;
+      --serif: "Noto Serif SC", "Songti SC", serif; --sans: "Noto Sans SC", system-ui, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, monospace; --gothic: "UnifrakturMaguntia", serif; --display: "Playfair Display", serif;
+      --blend: multiply; color-scheme: light;
+    }
+    :root[data-theme="dark"] {
+      --paper: #12110f; --paper-2: #1b1916; --ink: #ece4d3; --ink-2: #b9b0a0; --ink-3: #7c7467;
+      --hair: rgba(236, 228, 211, .16); --accent: #ff4b3a; --accent-ink: #12110f; --card: #1a1815; --blend: normal; color-scheme: dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --paper: #12110f; --paper-2: #1b1916; --ink: #ece4d3; --ink-2: #b9b0a0; --ink-3: #7c7467;
+        --hair: rgba(236, 228, 211, .16); --accent: #ff4b3a; --accent-ink: #12110f; --card: #1a1815; --blend: normal; color-scheme: dark;
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
+    body {
+      background: var(--paper); color: var(--ink); font-family: var(--serif);
+      display: grid; place-items: center; padding: 24px 16px; overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    /* 新闻纸颗粒 + 角落里的网点红日 */
+    body::before {
+      content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .5;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .08 0 0 0 0 .05 0 0 0 .14 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+    .sun {
+      position: fixed; right: -12vmin; top: -14vmin; width: 52vmin; height: 52vmin; border-radius: 50%; z-index: 0;
+      background-image: radial-gradient(circle, var(--accent) 0 2.2px, transparent 2.8px); background-size: 9px 9px;
+      -webkit-mask-image: radial-gradient(circle, #000 35%, transparent 70%); mask-image: radial-gradient(circle, #000 35%, transparent 70%);
+      opacity: .55; animation: rise 2.4s cubic-bezier(.2, .8, .2, 1) both;
+    }
+    .rules { position: fixed; left: 0; right: 0; bottom: 7vh; height: 7px; border-top: 3px solid var(--ink); border-bottom: 1px solid var(--ink); opacity: .14; z-index: 0; }
+    @keyframes rise { from { transform: translateY(30%); opacity: 0; } }
+
+    .wrap { position: relative; z-index: 1; width: min(460px, 100%); }
+    .cut { display: flex; align-items: center; gap: 8px; font: 500 11px var(--sans); color: var(--ink-3); letter-spacing: .2em; margin: 0 6px 8px; }
+    .cut::after { content: ""; flex: 1; border-top: 1px dashed var(--ink-3); }
+    .cut svg { width: 16px; height: 16px; fill: none; stroke: var(--ink-3); stroke-width: 1.6; transform: rotate(-90deg); }
+
+    .coupon {
+      position: relative; background: var(--card); padding: 34px 34px 28px;
+      border: 2px dashed var(--ink-3); outline: 1px solid var(--hair); outline-offset: 6px;
+      box-shadow: 0 30px 60px -36px rgba(0, 0, 0, .5);
+      animation: drop .9s cubic-bezier(.2, .9, .25, 1) both;
+    }
+    @keyframes drop { from { opacity: 0; transform: translateY(18px) rotate(-1.2deg); } }
+    .coupon.shake { animation: shake .5s cubic-bezier(.36, .07, .19, .97); }
+    @keyframes shake { 15%, 85% { transform: translateX(-2px); } 30%, 70% { transform: translateX(5px); } 45%, 55% { transform: translateX(-7px); } }
+
+    .top { display: flex; justify-content: space-between; font: 500 11px var(--mono); color: var(--ink-3); letter-spacing: .06em; padding-bottom: 10px; border-bottom: 1px solid var(--ink); }
+    .en { text-align: center; font: 26px var(--gothic); margin-top: 20px; display: flex; align-items: center; justify-content: center; gap: 14px; }
+    .en::before, .en::after { content: ""; width: 34px; height: 1px; background: var(--ink); }
+    h1 { text-align: center; font: 900 clamp(72px, 22vw, 104px)/1 var(--serif); letter-spacing: .14em; margin-right: -.14em; margin-top: 2px; }
+    h1 span { display: inline-block; animation: stamp .9s cubic-bezier(.2, .9, .25, 1) both; }
+    h1 span:nth-child(2) { animation-delay: .14s; }
+    @keyframes stamp { 0% { opacity: 0; transform: scale(1.8); filter: blur(8px); } 60% { opacity: 1; filter: blur(0); } }
+    .rule2 { height: 6px; border-top: 3px solid var(--ink); border-bottom: 1px solid var(--ink); margin: 14px 0 18px; }
+    .lede { text-align: center; }
+    .lede b { display: inline-block; font: 900 13px var(--sans); letter-spacing: .4em; color: var(--accent-ink); background: var(--accent); padding: 4px 6px 4px 12px; }
+    .lede p { font: italic 15px/1.7 var(--display), var(--serif); color: var(--ink-2); margin-top: 10px; }
+
+    form { margin-top: 24px; }
+    .field { position: relative; }
+    .field label { display: block; font: 700 11px var(--sans); letter-spacing: .28em; color: var(--ink-2); margin-bottom: 6px; }
+    .field input {
+      width: 100%; border: 0; border-bottom: 2px solid var(--ink); background: transparent; outline: none;
+      font: 700 24px/1.4 var(--mono); letter-spacing: .25em; color: var(--ink); padding: 6px 40px 8px 2px;
+      caret-color: var(--accent); transition: border-color .2s;
+    }
+    .field input::placeholder { color: var(--ink-3); opacity: .5; letter-spacing: .1em; font: 400 16px var(--serif); }
+    .field input:focus { border-bottom-color: var(--accent); }
+    .eye { position: absolute; right: 0; bottom: 10px; width: 30px; height: 30px; border: 0; background: none; color: var(--ink-3); cursor: pointer; display: grid; place-items: center; }
+    .eye svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+    .eye:hover { color: var(--ink); }
+    .err { min-height: 22px; font: 500 13px var(--sans); color: var(--accent); margin-top: 8px; }
+
+    .remember { display: flex; align-items: center; gap: 10px; font: 400 13.5px var(--sans); color: var(--ink-2); cursor: pointer; user-select: none; margin-top: 4px; }
+    .remember input { appearance: none; -webkit-appearance: none; width: 18px; height: 18px; border: 1.5px solid var(--ink); display: grid; place-items: center; cursor: pointer; margin: 0; }
+    .remember input:checked { background: var(--ink); }
+    .remember input:checked::after { content: ""; width: 5px; height: 10px; border: solid var(--paper); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
+
+    .go {
+      width: 100%; margin-top: 22px; border: 0; cursor: pointer; background: var(--ink); color: var(--paper);
+      font: 900 17px var(--serif); letter-spacing: .5em; padding: 16px 0 16px .5em; position: relative; overflow: hidden;
+      box-shadow: 5px 5px 0 var(--accent); transition: transform .15s, box-shadow .15s;
+    }
+    .go:hover { transform: translate(-2px, -2px); box-shadow: 7px 7px 0 var(--accent); }
+    .go:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--accent); }
+    .go:disabled { cursor: wait; }
+    .go .arrow { display: inline-block; transition: transform .25s; letter-spacing: 0; margin-left: 4px; }
+    .go:hover .arrow { transform: translateX(5px); }
+    .go.busy::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 40%; background: var(--accent); animation: load 1s ease-in-out infinite; }
+    @keyframes load { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+
+    .foot { display: flex; justify-content: space-between; margin-top: 22px; padding-top: 10px; border-top: 1px dotted var(--hair); font: 500 10.5px var(--mono); color: var(--ink-3); letter-spacing: .06em; }
+
+    /* 印章 */
+    .seal {
+      position: absolute; right: 26px; top: 118px; z-index: 3; pointer-events: none;
+      width: 112px; height: 112px; border-radius: 50%; border: 4px double var(--accent); color: var(--accent);
+      display: grid; place-items: center; text-align: center; mix-blend-mode: var(--blend);
+      opacity: 0; transform: rotate(-16deg) scale(2.6);
+    }
+    .seal b { font: 900 28px/1 var(--serif); letter-spacing: .2em; margin-right: -.2em; display: block; }
+    .seal small { font: 700 9px var(--mono); letter-spacing: .12em; display: block; margin-top: 6px; }
+    .seal.on { animation: slam .55s cubic-bezier(.3, 1.6, .5, 1) forwards; }
+    .seal.no { border-radius: 6px; width: 132px; height: 70px; top: 150px; }
+    .seal.no b { font-size: 20px; }
+    @keyframes slam { to { opacity: .92; transform: rotate(-16deg) scale(1); } }
+    .coupon.open { animation: open .7s .55s cubic-bezier(.6, 0, .4, 1) forwards; }
+    @keyframes open { to { opacity: 0; transform: translateY(-24px) scale(.97); filter: blur(2px); } }
+
+    @media (max-width: 420px) {
+      .coupon { padding: 26px 20px 22px; }
+      .seal { right: 10px; top: 100px; width: 96px; height: 96px; }
+      .seal b { font-size: 24px; }
+      .en { font-size: 20px; gap: 10px; }
+      .en::before, .en::after { width: 16px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01s !important; animation-delay: 0s !important; } }
+  </style>
+</head>
+<body>
+  <div class="sun" aria-hidden="true"></div>
+  <div class="rules" aria-hidden="true"></div>
+
+  <main class="wrap">
+    <div class="cut" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1 20 20M8.1 15.9 20 4"/></svg>沿虚线剪下</div>
+    <section class="coupon" id="coupon">
+      <div class="top"><span id="dt"></span><span>订户专享</span></div>
+      <div class="en">The Daybreak Ledger</div>
+      <h1><span>晨</span><span>報</span></h1>
+      <div class="rule2"></div>
+      <div class="lede">
+        <b>订户入口</b>
+        <p>这份报纸只为你一个人印刷。<br>请出示暗号，取走今天的晨报。</p>
+      </div>
+
+      <form id="f" autocomplete="on">
+        <input type="text" name="username" value="reader" autocomplete="username" hidden>
+        <div class="field">
+          <label for="pw">暗 号</label>
+          <input id="pw" name="password" type="password" autocomplete="current-password" placeholder="在此写下你的暗号" required autofocus>
+          <button type="button" class="eye" id="eye" aria-label="显示暗号"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div>
+        <div class="err" id="err" role="alert"></div>
+        <label class="remember"><input type="checkbox" id="rm" checked> 记住这台设备（一年内无需再输入）</label>
+        <button class="go" id="go" type="submit">开启今日晨报<span class="arrow">→</span></button>
+      </form>
+
+      <div class="foot"><span id="no">No. —</span><span>HTTPS · 已加密</span></div>
+      <div class="seal" id="seal" aria-hidden="true"><div><b>准入</b><small id="sealdate"></small></div></div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      var $ = function (s) { return document.querySelector(s); };
+      var d = new Date();
+      var long = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "short" }).format(d);
+      var lunar = ""; try { lunar = " · 农历" + new Intl.DateTimeFormat("zh-CN-u-ca-chinese", { month: "long", day: "numeric" }).format(d); } catch (e) {}
+      $("#dt").textContent = long + lunar;
+      $("#sealdate").textContent = (d.getMonth() + 1) + "·" + d.getDate() + "·" + d.getFullYear();
+      $("#no").textContent = "No. " + d.toLocaleDateString("sv-SE").replace(/-/g, "");
+
+      // 只允许跳回本站路径
+      var nx = new URLSearchParams(location.search).get("next") || "./";
+      if (!/^\/(?!\/)/.test(nx) && nx !== "./") nx = "./";
+
+      // 已登录或没开密码：直接进
+      fetch("api/reader/whoami", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.lock || j.signed_in) location.replace(nx);
+      }).catch(function () {});
+
+      var pw = $("#pw"), eye = $("#eye"), err = $("#err"), go = $("#go"), coupon = $("#coupon"), seal = $("#seal");
+      eye.onclick = function () { pw.type = pw.type === "password" ? "text" : "password"; eye.setAttribute("aria-label", pw.type === "password" ? "显示暗号" : "隐藏暗号"); pw.focus(); };
+      pw.addEventListener("input", function () { err.textContent = ""; });
+
+      $("#f").addEventListener("submit", function (e) {
+        e.preventDefault();
+        if (!pw.value) { pw.focus(); return; }
+        go.disabled = true; go.classList.add("busy"); err.textContent = "";
+        seal.className = "seal";
+        fetch("api/reader/login", {
+          method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+          body: JSON.stringify({ password: pw.value, remember: $("#rm").checked })
+        }).then(function (r) { return r.json().then(function (j) { return { s: r.status, j: j }; }); }).then(function (res) {
+          go.classList.remove("busy");
+          if (res.j.ok) {
+            seal.querySelector("b").textContent = "准入";
+            seal.className = "seal on";
+            coupon.classList.add("open");
+            setTimeout(function () { location.replace(nx); }, 1250);
+            return;
+          }
+          go.disabled = false;
+          err.textContent = res.j.error || "出了点问题，请再试一次";
+          if (res.s === 401) {
+            seal.querySelector("b").textContent = "暗号有误";
+            void seal.offsetWidth; seal.className = "seal no on";
+            setTimeout(function () { seal.className = "seal no"; }, 1400);
+          }
+          coupon.classList.remove("shake"); void coupon.offsetWidth; coupon.classList.add("shake");
+          pw.select();
+        }).catch(function () {
+          go.disabled = false; go.classList.remove("busy");
+          err.textContent = "网络不通，请检查网络后再试";
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

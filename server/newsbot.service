@@ -1,0 +1,26 @@
+[Unit]
+Description=晨報投稿接口 (newsbot)
+After=network.target
+
+[Service]
+User=newsbot
+Group=newsbot
+Environment=NEWS_ROOT=/var/www/news.qnjyxh.xyz
+Environment=NEWS_SITE=https://news.qnjyxh.xyz
+Environment=NEWS_TZ=Asia/Shanghai
+Environment=NEWS_TOKEN_FILE=/etc/newsbot/token
+ExecStart=/usr/bin/python3 /opt/newsbot/newsbot_api.py --host 127.0.0.1 --port 8787
+Restart=on-failure
+RestartSec=3
+UMask=0022
+# 加固：只能写报纸和上传目录
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+StateDirectory=newsbot
+Environment=NEWS_DATA=/var/lib/newsbot
+ReadWritePaths=/var/www/news.qnjyxh.xyz/editions /var/www/news.qnjyxh.xyz/uploads
+
+[Install]
+WantedBy=multi-user.target

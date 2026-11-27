@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>晨報</title>
+  <meta name="theme-color" content="#f3eee3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12110f" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="每天七点，世界在这里折好等你。">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/favicon.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="晨報">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;900&family=Noto+Serif+SC:wght@400;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,400;1,700;1,900&family=UnifrakturMaguntia&family=Ma+Shan+Zheng&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css?v=6">
+  <link rel="stylesheet" href="assets/blocks-extra.css?v=6">
+  <link rel="stylesheet" href="assets/blocks-media.css?v=6">
+  <script>
+    // 首帧前决定日/夜版，避免闪烁
+    try {
+      var t = localStorage.getItem("morning:theme");
+      t = t ? JSON.parse(t) : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+</head>
+<body id="top">
+  <div class="progress" aria-hidden="true"></div>
+  <header class="mini" id="mini" aria-hidden="true"></header>
+  <div id="app"></div>
+
+  <div class="help" id="help" hidden>
+    <div class="help-card" role="dialog" aria-label="快捷键">
+      <h3>阅读快捷键</h3>
+      <dl>
+        <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>下一篇 / 上一篇</dd>
+        <dt><kbd>X</kbd></dt><dd>盖章“已阅”，并跳到下一篇</dd>
+        <dt><kbd>U</kbd></dt><dd>撤销当前已读</dd>
+        <dt><kbd>F</kbd></dt><dd>专注模式（只亮当前一篇）</dd>
+        <dt><kbd>D</kbd></dt><dd>日版 / 夜版</dd>
+        <dt><kbd>1</kbd>–<kbd>9</kbd></dt><dd>跳到对应版面</dd>
+        <dt><kbd>G</kbd></dt><dd>回到报头</dd>
+        <dt><kbd>Esc</kbd></dt><dd>关闭浮层 / 退出专注</dd>
+        <dt><kbd>/</kbd></dt><dd>搜索往期</dd>
+        <dt><kbd>B</kbd></dt><dd>剪报夹</dd>
+        <dt><kbd>L</kbd> <kbd>N</kbd> <kbd>S</kbd></dt><dd>多来点 / 不感兴趣 / 收藏</dd>
+      </dl>
+      <button type="button" class="logout" data-act="logout">在这台设备上退出登录</button>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/blocks-extra.js?v=6"></script>
+  <script src="assets/blocks-media.js?v=6"></script>
+  <script src="assets/app.js?v=6"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# 晨報阅读密码
+#   news-lock on           设置 / 更换阅读密码（会提示输入，不显示在屏幕上；所有设备需要重新输入）
+#   news-lock off          关闭阅读密码（任何人都能打开）
+#   news-lock logout-all   密码不变，但让所有已记住的设备重新输入
+#   news-lock status       查看状态
+set -euo pipefail
+PASS=/etc/newsbot/reader_pass
+KEY=/etc/newsbot/session_key
+
+new_key() { (umask 027; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$KEY"); chown root:newsbot "$KEY"; chmod 640 "$KEY"; }
+
+case "${1:-status}" in
+  on)
+    read -rsp "设置阅读密码: " P; echo
+    read -rsp "再输入一次: " P2; echo
+    [ -n "$P" ] && [ "$P" = "$P2" ] || { echo "两次输入不一致或为空，没有修改。"; exit 1; }
+    [ "${#P}" -ge 6 ] || { echo "密码至少 6 位，没有修改。"; exit 1; }
+    (umask 027; printf '%s\n' "$P" | python3 /opt/newsbot/newsbot_api.py --hash-password > "$PASS.new")
+    mv "$PASS.new" "$PASS"; chown root:newsbot "$PASS"; chmod 640 "$PASS"
+    new_key
+    rm -f /etc/nginx/snippets/newsbot-auth.conf /etc/nginx/newsbot.htpasswd  # 旧版弹窗式密码，已不再使用
+    echo "已开启。新设备第一次打开需要输入密码，之后一年内记住。"
+    ;;
+  off) rm -f "$PASS"; echo "已关闭阅读密码。" ;;
+  logout-all) new_key; echo "已让所有设备退出，下次打开需要重新输入密码。" ;;
+  status) [ -s "$PASS" ] && echo "阅读密码：已开启" || echo "阅读密码：未开启" ;;
+  *) echo "用法: news-lock on | off | logout-all | status"; exit 1 ;;
+esac

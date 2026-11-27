@@ -1,0 +1,12 @@
+# 本机配置（服务器地址）
+deploy.env
+
+# bot 投稿的内容和上传文件只存在服务器上
+/editions/
+/uploads/
+
+# 开发工具
+.claude/
+__pycache__/
+*.pyc
+.DS_Store
