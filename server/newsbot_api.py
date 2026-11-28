@@ -39,8 +39,12 @@ import secrets
 import sys
 import tempfile
 import threading
+import ipaddress
+import socket
+import ssl
+import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 from zoneinfo import ZoneInfo
 
 ROOT = os.environ.get("NEWS_ROOT", "/var/www/news.qnjyxh.xyz")
@@ -63,6 +67,7 @@ MEDIA_TYPES = {
     "video/mp4": ".mp4", "video/webm": ".webm",
     "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/ogg": ".ogg", "audio/wav": ".wav", "audio/x-wav": ".wav",
 }
+STATUSES = ("confirmed", "rumor", "unverified", "disputed")  # 已证实 / 网传 / 待核实 / 有争议
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
@@ -225,6 +230,15 @@ def validate_block(b, p, err, warns):
         err(p + ".rows", "必须是 1–4 的整数")
     if "id" in b and not ID_RE.match(str(b["id"])):
         err(p + ".id", "只能用字母、数字、- 和 _")
+    if "verify" in b and b["verify"] not in STATUSES:
+        err(p + ".verify", "只能是 " + " / ".join(STATUSES))
+    if isinstance(b.get("items"), list):
+        for k, it in enumerate(b["items"]):
+            if isinstance(it, dict):
+                if "verify" in it and it["verify"] not in STATUSES:
+                    err(f"{p}.items[{k}].verify", "只能是 " + " / ".join(STATUSES))
+                if "id" in it and not ID_RE.match(str(it["id"])):
+                    err(f"{p}.items[{k}].id", "只能用字母、数字、- 和 _")
     # 类型专属检查
     if t == "video" and not any(b.get(k) for k in ("src", "bilibili", "youtube", "embed")):
         err(p, "video 需要 src / bilibili / youtube / embed 其中之一")
@@ -429,8 +443,24 @@ def block_items(ed):
                 if isinstance(it, dict):
                     t = it.get("title") or it.get("text") or it.get("name") or it.get("headline")
                     if t and len(plain(t)) >= 6:
-                        out.append({**base, "title": plain(t), "url": it.get("url") or "", "item": True})
+                        out.append({**base, "title": plain(t), "url": it.get("url") or "", "item": True, "item_id": it.get("id")})
     return out
+
+
+def stamp_item_ids(ed):
+    """给没写 id 的条目补一个稳定 id（由链接或标题算出），读者收藏条目、bot 读反馈都靠它"""
+    for s_ in ed.get("sections", []):
+        for b in s_.get("blocks", []):
+            used = set()
+            for it in b.get("items", []) if isinstance(b.get("items"), list) else []:
+                if isinstance(it, dict) and not it.get("id"):
+                    seed = str(it.get("url") or it.get("title") or it.get("text") or it.get("name") or json.dumps(it, sort_keys=True, ensure_ascii=False))
+                    h = "i" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
+                    while h in used:
+                        h += "x"
+                    it["id"] = h
+                if isinstance(it, dict):
+                    used.add(it["id"])
 
 
 def recent_items(days, exclude_date=None):
@@ -473,6 +503,71 @@ def dup_warnings(new, days=7):
     return warns, dups
 
 
+def today_overview(new):
+    """同一天别的 bot 已经投了什么，以及序号冲突提醒（试投时返回，让 bot 自己避开）"""
+    cur = load_edition(new.get("date") or "") or {}
+    mine = {s_.get("id") for s_ in new.get("sections", [])}
+    others, notes = [], []
+    for s_ in cur.get("sections", []):
+        if s_.get("id") in mine:
+            continue
+        others.append({"id": s_.get("id"), "name": s_.get("name"), "by": s_.get("_by"), "order": s_.get("order"),
+                       "titles": [plain(t)[:40] for b in s_.get("blocks", []) for t in [b.get("title") or b.get("question")] + [i.get("title") or i.get("text") for i in b.get("items", []) if isinstance(b.get("items"), list) and isinstance(i, dict)] if t][:12]})
+    for s_ in new.get("sections", []):
+        if "order" in s_:
+            for o in others:
+                if o["order"] == s_["order"]:
+                    notes.append(f"order {s_['order']} 已被「{o['name']}」（{o['by']}）使用，你的版面会排在它后面；不在乎顺序可以不写 order，系统会自动排到最后")
+    return others, notes
+
+
+# ---------------------------------------------------------------- 按链接抓图
+def _public_ip(host, port):
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    for fam, _t, _p, _c, addr in infos:
+        if ipaddress.ip_address(addr[0]).is_global:
+            return fam, addr[0]
+    raise ValueError("地址不是公网地址，已拒绝")
+
+
+def fetch_media(url, limit=MAX_MEDIA, hops=3):
+    """服务器替 bot 去下载一个图片/视频/音频链接。只允许 http(s) 公网地址，限制大小和类型。"""
+    for _ in range(hops + 1):
+        u = urlparse(url)
+        if u.scheme not in ("http", "https") or not u.hostname:
+            raise ValueError("只支持 http(s) 链接")
+        port = u.port or (443 if u.scheme == "https" else 80)
+        _fam, ip = _public_ip(u.hostname, port)  # 连接时直连这个已校验的 IP，防 DNS 重绑定
+        if u.scheme == "https":
+            conn = http.client.HTTPSConnection(ip, port, timeout=15, context=ssl.create_default_context())
+            conn.connect = lambda c=conn, h=u.hostname: (  # noqa: E731
+                setattr(c, "sock", c._context.wrap_socket(socket.create_connection((c.host, c.port), c.timeout), server_hostname=h)))
+        else:
+            conn = http.client.HTTPConnection(ip, port, timeout=15)
+        path = (u.path or "/") + (("?" + u.query) if u.query else "")
+        try:
+            conn.request("GET", path, headers={"Host": u.netloc.split("@")[-1], "User-Agent": "Mozilla/5.0 (compatible; MorningPaper/1.0)",
+                                               "Accept": "image/*,video/*,audio/*;q=0.9,*/*;q=0.1", "Referer": f"{u.scheme}://{u.netloc}/"})
+            r = conn.getresponse()
+            if r.status in (301, 302, 303, 307, 308) and r.getheader("Location"):
+                url = urljoin(url, r.getheader("Location"))
+                continue
+            if r.status != 200:
+                raise ValueError(f"对方返回 {r.status}")
+            ctype = (r.getheader("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype not in MEDIA_TYPES:
+                raise ValueError(f"不是支持的媒体类型：{ctype or '(空)'}")
+            if int(r.getheader("Content-Length") or 0) > limit:
+                raise ValueError("文件太大")
+            data = r.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError("文件太大")
+            return data, ctype
+        finally:
+            conn.close()
+    raise ValueError("跳转次数太多")
+
+
 # ---------------------------------------------------------------- 读者反馈
 FB_FILE = lambda: os.path.join(DATA_DIR, "feedback.json")  # noqa: E731
 
@@ -496,7 +591,7 @@ def fb_summary(days):
     for v in fb_load().values():
         if v.get("date", "") < cutoff:
             continue
-        item = {k: v.get(k) for k in ("date", "section", "section_name", "block", "type", "title", "tags", "url")}
+        item = {k: v.get(k) for k in ("date", "section", "section_name", "block", "item", "type", "title", "tags", "url")}
         for bucket, key in ((by_sec, v.get("section")), (by_type, v.get("type"))):
             if key:
                 c = bucket.setdefault(key, {"like": 0, "dislike": 0, "save": 0})
@@ -619,9 +714,14 @@ def merge_into(cur, new, by, mode):
     for k in ("paper", "editor", "colophon", "marketColors", "issue"):
         if k in new:
             cur[k] = new[k]
-    for k in ("tldr", "ticker"):  # 每个 bot 的要点/行情分开存，再按版面顺序拼起来
+    one = new.get("sections", [])
+    for k in ("tldr", "ticker"):  # 单版面投稿按版面 id 存，整期投稿按 bot 存；再按版面顺序拼起来
         if k in new:
-            cur.setdefault(f"_{k}_by", {})[by] = new[k]
+            m = cur.setdefault(f"_{k}_by", {})
+            key = one[0]["id"] if len(one) == 1 else by
+            if len(one) == 1:
+                m.pop(by, None)  # 旧版本按 bot 存的整块，换成按版面存
+            m[key] = new[k]
     secs = cur.setdefault("sections", [])
     for i, s in enumerate(secs):
         s.setdefault("_seq", i)
@@ -629,6 +729,12 @@ def merge_into(cur, new, by, mode):
     changed = []
     for s in new.get("sections", []):
         s = {**s, "_at": now}
+        if "order" not in s:  # 没写 order：已有版面沿用，新版面排到最后
+            nums = [x.get("order") for x in secs if isinstance(x.get("order"), (int, float)) and not isinstance(x.get("order"), bool)]
+            if s["id"] in pos and "order" in secs[pos[s["id"]]]:
+                s["order"] = secs[pos[s["id"]]]["order"]
+            else:
+                s["order"] = int(max(nums + [0])) + 10
         i = pos.get(s["id"])
         if i is None:  # 新版面
             s.update(_by=by, _seq=max([x.get("_seq", 0) for x in secs] + [-1]) + 1)
@@ -655,13 +761,21 @@ def merge_into(cur, new, by, mode):
     secs.sort(key=lambda x: (x.get("order", 1000), x.get("_seq", 0)))
     cur["updated"] = new.get("updated") or now
 
-    def first_pos(b):
-        return next((i for i, x in enumerate(secs) if b in str(x.get("_by", "")).split(", ")), 999)
+    def where(key):
+        for i, x in enumerate(secs):
+            if x.get("id") == key:
+                return i
+        return next((i for i, x in enumerate(secs) if key in str(x.get("_by", "")).split(", ")), 999)
 
+    live = {x.get("id") for x in secs}
     for k in ("tldr", "ticker"):
         m = cur.get(f"_{k}_by") or {}
+        for key in [x for x in m if x not in live and not any(x in str(y.get("_by", "")).split(", ") for y in secs)]:
+            m.pop(key)  # 版面没了，它的要点也撤掉
         if m:
-            cur[k] = [x for b in sorted(m, key=first_pos) for x in (m[b] or [])]
+            cur[k] = [x for b in sorted(m, key=where) for x in (m[b] or [])]
+        else:
+            cur.pop(k, None)
     return changed
 
 
@@ -746,9 +860,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/reader/state":
             st = fb_load()
             d = q.get("date") or ""
-            votes = {v["block"]: {"vote": v.get("vote", 0), "saved": bool(v.get("saved"))} for v in st.values() if v.get("date") == d}
+            votes = {v["block"]: {"vote": v.get("vote", 0), "saved": bool(v.get("saved"))} for v in st.values() if v.get("date") == d and not v.get("item")}
+            items = {f"{v['block']}#{v['item']}": True for v in st.values() if v.get("date") == d and v.get("item") and v.get("saved")}
             saved = sorted((v for v in st.values() if v.get("saved")), key=lambda v: v.get("saved_at") or "", reverse=True)[:200]
-            return self.send(200, {"ok": True, "date": d, "votes": votes, "saved": [{k: v.get(k) for k in ("date", "section_name", "block", "type", "title")} for v in saved]})
+            return self.send(200, {"ok": True, "date": d, "votes": votes, "items": items, "saved": [{k: v.get(k) for k in ("date", "section_name", "block", "item", "type", "title", "url")} for v in saved]})
         # ---- bot 端
         if path == "/api/recent":
             if not self.authed():
@@ -760,6 +875,26 @@ class Handler(BaseHTTPRequestHandler):
             if not self.authed():
                 return
             return self.send(200, {"ok": True, **fb_summary(max(1, min(int(q.get("days") or 30), 36500)))})
+        if path.startswith("/api/bot/"):  # 给 bot 读指南、格式规则、示例（需要密钥）
+            if not self.authed():
+                return
+            name = path.rsplit("/", 1)[-1]
+            files = {"guide": ("guide.md", "text/markdown"), "schema": ("schema.json", "application/json"), "sample": ("sample-edition.json", "application/json")}
+            if name not in files:
+                return self.send(404, {"ok": False, "error": "可用：/api/bot/guide、/api/bot/schema、/api/bot/sample"})
+            fn, ctype = files[name]
+            try:
+                with open(os.path.join(ROOT, "bot", fn), "rb") as f:
+                    data = f.read()
+            except OSError:
+                return self.send(404, {"ok": False, "error": f"服务器上还没有 {fn}"})
+            self.send_response(200)
+            self.send_header("Content-Type", ctype + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "/api/history":
             if not self.authed():
                 return
@@ -868,12 +1003,15 @@ class Handler(BaseHTTPRequestHandler):
                     e["path"] = e["path"].replace("sections[0]", "section")
             if errs:
                 return self.send(400, {"ok": False, "errors": errs, "warnings": warns})
+            stamp_item_ids(body)
             dw, dups = dup_warnings(body)
-            warns += dw
+            others, onotes = today_overview(body)
+            warns += dw + onotes
             if dups and q.get("strict_dup") in ("1", "true"):
                 return self.send(409, {"ok": False, "errors": [{"path": "$", "error": w} for w in dw], "duplicates": dups})
             if q.get("dry_run") in ("1", "true"):
-                return self.send(200, {"ok": True, "dry_run": True, "by": by, "mode": mode, "warnings": warns, "duplicates": dups})
+                return self.send(200, {"ok": True, "dry_run": True, "by": by, "mode": mode, "warnings": warns, "duplicates": dups,
+                                       "duplicate_count": len(dups), "others_today": others})
             ed, idx, changed, rev = publish(body, by, mode)
             is_latest = bool(idx) and idx[0]["date"] == ed["date"]
             return self.send(200, {
@@ -883,21 +1021,35 @@ class Handler(BaseHTTPRequestHandler):
             })
         if path == "/api/media":
             ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype == "application/json" or q.get("url"):  # 给链接，由服务器去抓
+                raw = self.body(8 * 1024)
+                if raw is None:
+                    return
+                try:
+                    link = q.get("url") or str(json.loads(raw.decode("utf-8") or "{}").get("url") or "")
+                    nm = q.get("name") or (json.loads(raw.decode("utf-8") or "{}").get("name") if raw else "") or "remote"
+                    data, ctype = fetch_media(link)
+                except (ValueError, OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+                    return self.send(400, {"ok": False, "error": f"抓取失败：{e}"})
+                q["name"] = nm
+                return self.save_media(data, ctype, q)
             if ctype not in MEDIA_TYPES:
                 return self.send(415, {"ok": False, "error": f"不支持的类型 {ctype or '(空)'}。支持：{', '.join(MEDIA_TYPES)}"})
             raw = self.body(MAX_MEDIA)
             if raw is None:
                 return
-            base = re.sub(r"[^A-Za-z0-9_-]+", "-", os.path.splitext(q.get("name") or "file")[0]).strip("-")[:40] or "file"
-            day = today()
-            rel = f"uploads/{day}/{secrets.token_hex(4)}-{base}{MEDIA_TYPES[ctype]}"
-            full = os.path.join(ROOT, rel)
-            os.makedirs(os.path.dirname(full), exist_ok=True)
-            with open(full, "wb") as f:
-                f.write(raw)
-            os.chmod(full, 0o644)
-            return self.send(200, {"ok": True, "src": rel, "url": f"{SITE}/{rel}", "bytes": len(raw)})
+            return self.save_media(raw, ctype, q)
         self.send(404, {"ok": False, "error": "没有这个接口"})
+
+    def save_media(self, raw, ctype, q):
+        base = re.sub(r"[^A-Za-z0-9_-]+", "-", os.path.splitext(str(q.get("name") or "file"))[0]).strip("-")[:40] or "file"
+        rel = f"uploads/{today()}/{secrets.token_hex(4)}-{base}{MEDIA_TYPES[ctype]}"
+        full = os.path.join(ROOT, rel)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as f:
+            f.write(raw)
+        os.chmod(full, 0o644)
+        return self.send(200, {"ok": True, "src": rel, "url": f"{SITE}/{rel}", "bytes": len(raw), "type": ctype})
 
     def reader_login(self):
         ip = self.headers.get("X-Real-IP") or self.client_address[0]
@@ -945,14 +1097,17 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:  # noqa: BLE001
             return self.send(400, {"ok": False, "error": "不是合法的 JSON"})
         d, blk, act = str(b.get("date") or ""), str(b.get("block") or ""), b.get("action")
-        if not DATE_RE.match(d) or not ID_RE.match(blk) or act not in ("like", "dislike", "unvote", "save", "unsave"):
-            return self.send(400, {"ok": False, "error": "需要 date、block 和 action（like / dislike / unvote / save / unsave）"})
+        item = str(b.get("item") or "")
+        if not DATE_RE.match(d) or not ID_RE.match(blk) or (item and not ID_RE.match(item)) or act not in ("like", "dislike", "unvote", "save", "unsave"):
+            return self.send(400, {"ok": False, "error": "需要 date、block 和 action（like / dislike / unvote / save / unsave）；收藏条目再带 item"})
+        if item and act not in ("save", "unsave"):
+            return self.send(400, {"ok": False, "error": "条目只能 save / unsave"})
         with EditionLock():
             st = fb_load()
             if len(st) > 50000:
                 return self.send(507, {"ok": False, "error": "反馈太多了"})
-            key = f"{d}#{blk}"
-            v = st.get(key) or {"date": d, "block": blk}
+            key = f"{d}#{blk}" + (f"#{item}" if item else "")
+            v = st.get(key) or {"date": d, "block": blk, **({"item": item} if item else {})}
             for k in ("section", "section_name", "type", "title", "url"):
                 if isinstance(b.get(k), str):
                     v[k] = b[k][:120]
@@ -968,7 +1123,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 st[key] = v
             fb_save(st)
-        return self.send(200, {"ok": True, "vote": v.get("vote", 0), "saved": bool(v.get("saved"))})
+        return self.send(200, {"ok": True, "vote": v.get("vote", 0), "saved": bool(v.get("saved")), **({"item": item} if item else {})})
 
     # ---- DELETE
     def do_DELETE(self):

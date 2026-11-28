@@ -28,5 +28,9 @@ rsync -rltpz --delete --chmod=D755,F644 -e "ssh -p $PORT" \
   --exclude '/editions/' --exclude '/uploads/' --exclude '/.well-known/' \
   --exclude '.git' --exclude '.gitignore' --exclude '.claude' --exclude '__pycache__' \
   --exclude 'deploy.sh' --exclude 'deploy.env*' --exclude '*.md' --exclude '/server/' \
+  --exclude '/bot/guide.md' --exclude '/docs/' \
   ./ "$HOST:$DIR/"
+# 投稿指南：bot 用密钥从 /api/bot/guide 读取（网站本身仍受阅读密码保护）
+scp -q -P "$PORT" CONTENT_GUIDE.md "$HOST:$DIR/bot/guide.md"
+ssh -p "$PORT" "$HOST" "chmod 644 '$DIR/bot/guide.md'"
 echo "已发布到 https://$DOMAIN"

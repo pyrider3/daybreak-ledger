@@ -149,7 +149,7 @@
       return `${kicker(b.kicker)}${b.image ? halftone(b.image, b.title) : ""}<h3 class="${span >= 6 ? "h1" : "h2"}">${md(b.title)}</h3>${b.deck ? `<p class="deck sm">${md(b.deck)}</p>` : '<div style="height:12px"></div>'}<div class="body ${cls} ${b.dropcap ? "dropcap" : ""}">${paras(b.body)}</div>${byline(b)}`;
     },
 
-    brief: (b) => `${bt(b.title || "一分钟速览", b.en || "BRIEFING")}<ol class="brief">${(b.items || []).map((it, i) => `<li><span class="n">${pad2(i + 1)}</span><div><h4>${md(it.title)}${it.tag ? `<span class="chip">${esc(it.tag)}</span>` : ""}</h4>${it.text ? `<p>${md(it.text)}</p>` : ""}</div></li>`).join("")}</ol>`,
+    brief: (b) => `${bt(b.title || "一分钟速览", b.en || "BRIEFING")}<ol class="brief">${(b.items || []).map((it, i) => `<li ${IT(it)}><span class="n">${pad2(i + 1)}</span><div><h4>${md(it.title)}${it.tag ? `<span class="chip">${esc(it.tag)}</span>` : ""}${STT(it)}</h4>${it.text ? `<p>${md(it.text)}</p>` : ""}</div>${BM}</li>`).join("")}</ol>`,
 
     markets: (b) => `${bt(b.title || "市场行情", b.en || "MARKETS")}${(b.items || []).map((it) => {
       const c = fmtChg(it.change);
@@ -177,7 +177,7 @@
       return `${kicker(b.kicker || "数字")}<div class="stat-v"><span data-count="${esc(b.value)}">${esc(b.value)}</span>${b.unit && [...b.unit].length <= 2 ? `<small>${esc(b.unit)}</small>` : ""}</div>${b.unit && [...b.unit].length > 2 ? `<div class="stat-u">${esc(b.unit)}</div>` : ""}<div class="stat-l">${md(b.label)}</div>${d ? `<div class="stat-d ${d.cls}">${d.txt}${b.deltaLabel ? `<span class="flat">&nbsp;${esc(b.deltaLabel)}</span>` : ""}</div>` : ""}${b.note ? `<p class="stat-n">${md(b.note)}</p>` : ""}`;
     },
 
-    timeline: (b) => `${bt(b.title || "时间线", b.en || "TIMELINE")}<ol class="tl">${(b.items || []).map((it) => `<li class="${it.hot ? "hot" : ""}"><time>${esc(it.time)}</time><p>${md(it.text)}</p></li>`).join("")}</ol>`,
+    timeline: (b) => `${bt(b.title || "时间线", b.en || "TIMELINE")}<ol class="tl">${(b.items || []).map((it) => `<li class="${it.hot ? "hot" : ""}" ${IT(it)}><time>${esc(it.time)}</time>${STT(it)}<p>${md(it.text)}</p>${BM}</li>`).join("")}</ol>`,
 
     agenda: (b, id) => {
       const done = store.get(KEY + ":ag:" + id, null);
@@ -208,7 +208,7 @@
 
     opinion: (b) => `<div class="op"><div class="op-head"><span class="op-av">${esc((b.author || "评")[0])}</span><span class="op-who">${esc(b.author || "本报评论员")}<small>${esc(b.role || "")}</small></span><span class="op-lab">${esc(b.label || "OPINION")}</span></div><h3 class="h1">${md(b.title)}</h3><div class="body dropcap">${paras(b.body)}</div></div>`,
 
-    list: (b) => `${bt(b.title || "值得一读", b.en || "READING LIST")}<ol class="rl">${(b.items || []).map((it) => `<li><a href="${esc(it.url || "#")}" target="_blank" rel="noopener"><span><h4>${md(it.title)}</h4><small>${esc([it.source, it.note].filter(Boolean).join(" · "))}</small></span><span class="go">${it.min ? esc(it.min) + "′ " : ""}→</span></a></li>`).join("")}</ol>`,
+    list: (b) => `${bt(b.title || "值得一读", b.en || "READING LIST")}<ol class="rl">${(b.items || []).map((it) => `<li ${IT(it)}><a href="${esc(it.url || "#")}" target="_blank" rel="noopener"><span><h4>${md(it.title)}${STT(it)}</h4><small>${esc([it.source, it.note].filter(Boolean).join(" · "))}</small></span><span class="go">${it.min ? esc(it.min) + "′ " : ""}→</span></a>${BM}</li>`).join("")}</ol>`,
 
     word: (b) => `${bt(b.title || "每日一词", b.en || "WORD OF THE DAY")}<div class="wd-term">${esc(b.term)}</div>${b.foreign ? `<div class="wd-en">${esc(b.foreign)}</div>` : ""}<div class="wd-ph">${esc(b.phonetic || "")}${b.pos ? `<span>${esc(b.pos)}</span>` : ""}</div><p class="wd-def">${md(b.definition)}</p>${b.example ? `<p class="wd-ex">${md(b.example)}</p>` : ""}`,
 
@@ -293,6 +293,13 @@
     down: '<svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(180deg)"><path d="M7 10.5V20H4v-9.5zM7 10.5 11 3.5c1.6 0 2.6 1.1 2.3 2.7L12.7 9.5H19a2 2 0 0 1 2 2.3l-1.2 6.4A2.2 2.2 0 0 1 17.6 20H7"/></svg>',
     bm: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11v17l-5.5-3.8-5.5 3.8z"/></svg>',
   };
+  // 条目级：稳定 id、可信度标记、留意书签
+  const STATUS = { confirmed: ["已证实", "ok"], rumor: ["网传", "rumor"], unverified: ["待核实", "unv"], disputed: ["有争议", "disp"] };
+  const hash = (t) => { let h = 5381; for (const c of String(t)) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0; return h.toString(36); };
+  const iidOf = (it) => String(it.id || "i" + hash(it.url || it.title || it.text || JSON.stringify(it))).replace(/[^\w-]/g, "").slice(0, 40);
+  const IT = (it) => `data-iid="${esc(iidOf(it))}" data-ititle="${esc(String(it.title || it.text || "").replace(/\*\*|==|\[|\]\([^)]*\)/g, "").slice(0, 80))}" data-iurl="${esc(it.url || "")}"`;
+  const STT = (o) => (STATUS[o.verify] ? `<span class="stt s-${STATUS[o.verify][1]}">${STATUS[o.verify][0]}</span>` : "");
+  const BM = `<button type="button" class="it-bm" data-it title="留意这条" aria-label="留意这条">${FB_ICON.bm}</button>`;
   const block = (b, sid, i) => {
     const id = b.id || `${sid}-${i}`;
     const span = Number.isInteger(b.span) ? Math.max(1, Math.min(12, b.span)) : DEF[b.type] || 4;
@@ -305,7 +312,7 @@
     const seq = blockSeq++;
     const tTitle = String(b.title || b.question || b.term || b.name || b.text || (arr(b.items)[0] || {}).title || (arr(b.items)[0] || {}).text || "").replace(/\*\*|==|\[|\]\([^)]*\)/g, "").slice(0, 80);
     const fb = b.type === "notice" ? "" : `<div class="blk-fb" role="group" aria-label="反馈"><button type="button" data-fb="like" title="多来点这类 (L)" aria-label="多来点这类">${FB_ICON.up}</button><button type="button" data-fb="dislike" title="不感兴趣 (N)" aria-label="不感兴趣">${FB_ICON.down}</button><button type="button" data-fb="save" title="收进剪报夹 (S)" aria-label="收进剪报夹">${FB_ICON.bm}</button></div>`;
-    return `<article class="blk t-${esc(b.type)}${CLS[b.type] ? " " + CLS[b.type] : ""}${b.invert ? " inv" : ""}" id="b-${esc(id)}" data-id="${esc(id)}" data-seq="${seq}" data-title="${esc(tTitle)}" data-type="${esc(b.type)}" data-sec="${esc(sid)}" data-secname="${esc(SEC_NAME[sid] || "")}" data-tags="${esc(arr(b.tags).join(","))}" tabindex="-1" style="--span:${span};--span-md:${Number.isInteger(b.spanMd) ? b.spanMd : mdSpan};--rows:${rows}">${inner}<span class="stamp">已阅<small>${pad2(day.getMonth() + 1)}·${pad2(day.getDate())}</small></span><button class="blk-act" data-act="read" title="标记已读 (X)" aria-label="标记已读">✓</button>${fb}<span class="fb-tag" aria-hidden="true">已标记：不感兴趣</span></article>`;
+    return `<article class="blk t-${esc(b.type)}${CLS[b.type] ? " " + CLS[b.type] : ""}${b.invert ? " inv" : ""}" id="b-${esc(id)}" data-id="${esc(id)}" data-seq="${seq}" data-title="${esc(tTitle)}" data-type="${esc(b.type)}" data-sec="${esc(sid)}" data-secname="${esc(SEC_NAME[sid] || "")}" data-tags="${esc(arr(b.tags).join(","))}" tabindex="-1" style="--span:${span};--span-md:${Number.isInteger(b.spanMd) ? b.spanMd : mdSpan};--rows:${rows}">${STATUS[b.verify] ? `<span class="stt blk-st s-${STATUS[b.verify][1]}">${STATUS[b.verify][0]}</span>` : ""}${inner}<span class="stamp">已阅<small>${pad2(day.getMonth() + 1)}·${pad2(day.getDate())}</small></span><button class="blk-act" data-act="read" title="标记已读 (X)" aria-label="标记已读">✓</button>${fb}<span class="fb-tag" aria-hidden="true">已标记：不感兴趣</span></article>`;
   };
 
   const section = (s, i) => `
@@ -347,6 +354,42 @@
 
   /* ---------- 已读状态 ---------- */
   const blocks = $$(".blk");
+
+  // 手机排版：小版块两个并排；过长的版块先折叠一截
+  const mq = matchMedia("(max-width: 760px)");
+  const SMALL = new Set(["stat", "fact", "word", "quote", "countdown", "sky", "weather", "flashcard", "quiz", "poll", "telegram", "correction", "meter"]);
+  const FOLDABLE = new Set(["lead", "story", "opinion", "classifieds", "clipping", "recipe", "versus", "letters", "review", "onthisday", "vertical", "memoriam", "table", "list", "brief", "watchlist", "ranking", "markets", "agenda"]);
+  const mobileLayout = () => {
+    blocks.forEach((b) => {
+      b.classList.toggle("half", false);
+      b.classList.toggle("fold", false);
+      b.classList.toggle("unfold", false);
+      const old = b.querySelector(":scope > .fold-btn");
+      if (old) old.remove();
+    });
+    if (!mq.matches) return;
+    let run = [];
+    const flush = () => { if (run.length % 2) run[run.length - 1].classList.toggle("half", false); run = []; };
+    blocks.forEach((b) => {
+      const small = SMALL.has(b.dataset.type) && (b.dataset.type !== "quote" || b.textContent.length < 90);
+      if (small) {
+        if (run.length && run[run.length - 1].nextElementSibling !== b) flush();
+        b.classList.add("half"); run.push(b);
+      } else flush();
+    });
+    flush();
+    blocks.forEach((b) => {
+      if (!FOLDABLE.has(b.dataset.type) || b.classList.contains("inv") || b.scrollHeight < 640) return;
+      b.classList.add("fold");
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "fold-btn"; btn.innerHTML = "展开全部 ▾";
+      btn.addEventListener("click", (e) => { e.stopPropagation(); b.classList.toggle("fold", false); b.classList.add("unfold"); btn.remove(); });
+      b.appendChild(btn);
+    });
+  };
+  mobileLayout();
+  setTimeout(mobileLayout, 1200); // 字体加载完再量一次高度
+  mq.addEventListener("change", mobileLayout);
   const readSet = new Set(store.get(KEY + ":read", []));
   const toast = (msg) => {
     const t = $("#toast"); t.textContent = msg; t.classList.add("show");
@@ -493,18 +536,19 @@
   /* ---------- 读者反馈 · 剪报夹 · 往期搜索 ---------- */
   const API = /^https?:$/.test(location.protocol) ? "api/reader/" : null;
   const fbLocal = store.get("morning:fb", {}); // 接口不可用时（本地预览）存在浏览器里
-  let fbState = {}, savedList = [], useLocal = false;
+  let fbState = {}, itState = {}, savedList = [], useLocal = false;
   const applyFb = (el, st = {}) => { el.classList.toggle("liked", st.vote === 1); el.classList.toggle("disliked", st.vote === -1); el.classList.toggle("saved", !!st.saved); };
   const updSaved = () => $$(".sv-n").forEach((n) => (n.textContent = savedList.length || ""));
   (async () => {
     const r = API && !window.EDITION ? await getJSON(API + "state?date=" + E.date) : null;
-    if (r && r.ok) { fbState = r.votes || {}; savedList = r.saved || []; }
+    if (r && r.ok) { fbState = r.votes || {}; itState = r.items || {}; savedList = r.saved || []; }
     else {
       useLocal = true;
-      Object.entries(fbLocal).forEach(([k, v]) => { if (k.startsWith(E.date + "#")) fbState[k.split("#")[1]] = v; });
+      Object.entries(fbLocal).forEach(([k, v]) => { const pp = k.split("#"); if (pp[0] !== E.date) return; if (pp.length === 3) { if (v.saved) itState[pp[1] + "#" + pp[2]] = true; } else fbState[pp[1]] = v; });
       savedList = Object.values(fbLocal).filter((v) => v.saved);
     }
     blocks.forEach((b) => fbState[b.dataset.id] && applyFb(b, fbState[b.dataset.id]));
+    $$("[data-iid]").forEach((li) => li.classList.toggle("marked", !!itState[li.closest(".blk").dataset.id + "#" + li.dataset.iid]));
     updSaved();
   })();
   const sendFb = async (el, kind) => {
@@ -526,7 +570,23 @@
     updSaved();
     if (API && !useLocal) { try { await fetch(API + "feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); } catch { /* 离线时保存在本机 */ } }
   };
+  const sendItem = async (li) => {
+    const el = li.closest(".blk"), blk = el.dataset.id, iid = li.dataset.iid, k = blk + "#" + iid;
+    const on = !itState[k];
+    itState[k] = on; li.classList.toggle("marked", on);
+    toast(on ? "🔖 已留意这条（按 B 查看）" : "已取消留意");
+    const payload = { date: E.date, block: blk, item: iid, action: on ? "save" : "unsave", title: li.dataset.ititle, url: li.dataset.iurl, type: el.dataset.type, section: el.dataset.sec, section_name: el.dataset.secname, tags: (el.dataset.tags || "").split(",").filter(Boolean) };
+    const lk = E.date + "#" + k;
+    if (on) fbLocal[lk] = { ...payload, saved: true }; else delete fbLocal[lk];
+    store.set("morning:fb", fbLocal);
+    savedList = savedList.filter((x) => !(x.date === E.date && x.block === blk && x.item === iid));
+    if (on) savedList.unshift({ date: E.date, block: blk, item: iid, title: li.dataset.ititle, url: li.dataset.iurl, section_name: el.dataset.secname, type: el.dataset.type });
+    updSaved();
+    if (API && !useLocal) { try { await fetch(API + "feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); } catch { /* 离线时保存在本机 */ } }
+  };
   document.addEventListener("click", (e) => {
+    const ib = e.target.closest("[data-it]");
+    if (ib && ib.closest("[data-iid]")) { e.preventDefault(); e.stopPropagation(); sendItem(ib.closest("[data-iid]")); return; }
     const b = e.target.closest("[data-fb]");
     if (b && b.closest(".blk")) { e.stopPropagation(); sendFb(b.closest(".blk"), b.dataset.fb); }
   }, true);
