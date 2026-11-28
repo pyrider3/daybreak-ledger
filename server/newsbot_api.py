@@ -92,6 +92,9 @@ BLOCKS = {
     "vertical": {"title": S, "body": A}, "poster": {"text": S}, "clipping": {"items": L}, "telegram": {"text": S},
     # 影音
     "video": {}, "gallery": {"items": L}, "audio": {"src": S, "title": S},
+    # 说明
+    "infographic": {"steps": L}, "interview": {"qa": L}, "profile": {"name": S}, "glossary": {"items": L},
+    "compare": {"left": O, "right": O, "rows": L},
 }
 
 
@@ -226,7 +229,7 @@ def validate_block(b, p, err, warns):
             err(f"{p}.{field}", "必须是对象")
     if "span" in b and not (isinstance(b["span"], int) and 1 <= b["span"] <= 12):
         err(p + ".span", "必须是 1–12 的整数")
-    if t != "table" and "rows" in b and not (isinstance(b["rows"], int) and 1 <= b["rows"] <= 4):
+    if t not in ("table", "compare") and "rows" in b and not (isinstance(b["rows"], int) and 1 <= b["rows"] <= 4):
         err(p + ".rows", "必须是 1–4 的整数")
     if "id" in b and not ID_RE.match(str(b["id"])):
         err(p + ".id", "只能用字母、数字、- 和 _")

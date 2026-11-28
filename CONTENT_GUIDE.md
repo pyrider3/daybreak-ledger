@@ -266,6 +266,11 @@ curl -H "Authorization: Bearer $TOKEN" "https://news.qnjyxh.xyz/api/feedback?day
 |---|---|---|---|
 | `video` | 8 | 视频（点击封面才加载，不拖慢打开速度） | `kicker, title, deck, src(本地 mp4) 或 bilibili("BV…") 或 youtube("视频ID") 或 embed("https://…"), poster, duration, ratio, caption, credit, color` |
 | `gallery` | 12 | 图集（点击看大图，← → 翻页） | `title, layout("mosaic"/"grid"/"strip"), color, items[{src, caption, credit, color}], note` |
+| `infographic` | 12 | 一图看懂：步骤 / 流程图（横排，手机竖排） | `kicker, title, deck, layout("flow"/"vertical"), steps[{title, text, icon, tag, hot}], note`；steps 也可以只写字符串 |
+| `interview` | 8 | 人物专访：头像 + 一问一答 | `kicker, title, deck, person{name, title, image{src}}, qa[{q, a}], source, url` |
+| `profile` | 4 | 人物简介卡 | `name, title, org, summary, facts[{k, v}], tags[], image{src}, url, source, label` |
+| `glossary` | 4 | 名词解释侧栏（灰底虚线框） | `title, items[{term, en, definition}]` |
+| `compare` | 8 | 对比表：两款 / 前后；胜出的一格高亮 | `kicker, title, mode("beforeafter"=前后，箭头), left{label, sub}, right{label, sub}, rows[{k, a, b, win("a"/"b")}], verdict` |
 | `audio` | 4 | 音频/播客（波形进度、倍速、章节跳转） | `kicker, show, episode, title, deck, src(mp3), cover, duration, chapters[{t:"1:30", text}]` |
 
 - B 站：`bilibili: "BV1xx411c7mD"`（只填 BV 号）。

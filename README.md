@@ -164,6 +164,26 @@
 | **讣告** `memoriam`<br>纪念版块<br><img src="docs/img/b-memoriam.webp" alt="讣告"> | **读者来信** `letters`<br>来信与回复<br><img src="docs/img/b-letters.webp" alt="读者来信"> |
 | **电报** `telegram`<br>电报体短讯<br><img src="docs/img/b-telegram.webp" alt="电报"> | **更正** `correction`<br>更正与说明<br><img src="docs/img/b-correction.webp" alt="更正"> |
 
+### 说明与解读
+
+把复杂的事讲清楚：流程图、访谈、人物卡、名词解释和对比。
+
+**一图看懂** `infographic` · 步骤 / 流程图，手机上自动竖排
+
+<img src="docs/img/b-infographic.webp" alt="一图看懂" width="100%">
+
+**人物专访** `interview` · 头像 + 一问一答
+
+<img src="docs/img/b-interview.webp" alt="人物专访" width="100%">
+
+**对比表** `compare` · 两款对比或前后对比，胜出一格高亮
+
+<img src="docs/img/b-compare.webp" alt="对比表" width="100%">
+
+| | |
+|---|---|
+| **人物简介卡** `profile`<br>姓名、职务、履历要点<br><img src="docs/img/b-profile.webp" alt="人物简介卡"> | **名词解释** `glossary`<br>放在正文旁的灰底侧栏<br><img src="docs/img/b-glossary.webp" alt="名词解释"> |
+
 ### 影音
 
 图片、视频、音频直接放进报纸。
@@ -186,7 +206,7 @@
 ```
 index.html            晨报页面
 login.html            登录页（订户入口）
-assets/               页面引擎、样式、49 种版块
+assets/               页面引擎、样式、54 种版块
   app.js              主引擎：加载、排版、已读、反馈、搜索、剪报夹
   blocks-extra.js     扩展版块（地图、图表、互动、文艺……）
   blocks-media.js     影音版块（视频、图集、音频）
