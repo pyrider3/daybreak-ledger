@@ -792,3 +792,8 @@ kbd { font: 600 11px var(--mono); border: 1px solid var(--ink-3); border-bottom-
   .gl.mosaic::-webkit-scrollbar { display: none; }
   .gl.mosaic .gl-it { flex: 0 0 78%; height: 210px; scroll-snap-align: center; grid-area: auto !important; }
 }
+
+/* 手机：提示条贴底、更小、半透明，不遮住正文 */
+@media (max-width: 760px) {
+  .toast { bottom: calc(8px + env(safe-area-inset-bottom)); font-size: 12px; padding: 6px 14px; border-radius: 999px; max-width: 88vw; white-space: nowrap; background: color-mix(in srgb, var(--ink) 88%, transparent); }
+}

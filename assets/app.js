@@ -393,7 +393,7 @@
   const readSet = new Set(store.get(KEY + ":read", []));
   const toast = (msg) => {
     const t = $("#toast"); t.textContent = msg; t.classList.add("show");
-    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200);
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), msg.length > 14 ? 2200 : 1400);
   };
   const countable = blocks.filter((b) => !b.classList.contains("t-notice"));
   const syncRead = (announce) => {
