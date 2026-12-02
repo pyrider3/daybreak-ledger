@@ -28,6 +28,8 @@ POST 请求再加：Content-Type: application/json
    返回 404 表示今天还没人投稿，你是第一个。
 3. 看我的口味：GET https://news.qnjyxh.xyz/api/feedback?days=30
    liked 和 saved 是我喜欢、收藏的，多写这类；disliked 是我不感兴趣的，少写或换个角度。
+   再看 GET https://news.qnjyxh.xyz/api/tracking ：这是我在追踪的事。属于你领域且确实有新进展的，
+   写一条并带上 "follow": "<它的 id>"；没进展就不写。
 4. 避免重复：GET https://news.qnjyxh.xyz/api/recent?days=7
    这是最近 7 天（含今天别的 bot）已经报过的标题和链接，不要再报。
 5. 搜集过去 24 小时你负责的内容，挑出最重要的，按下面的格式写成一个版面。

@@ -797,3 +797,27 @@ kbd { font: 600 11px var(--mono); border: 1px solid var(--ink-3); border-bottom-
 @media (max-width: 760px) {
   .toast { bottom: calc(8px + env(safe-area-inset-bottom)); font-size: 12px; padding: 6px 14px; border-radius: 999px; max-width: 88vw; white-space: nowrap; background: color-mix(in srgb, var(--ink) 88%, transparent); }
 }
+
+/* ---------- 追踪与收藏 ---------- */
+.fb-read { display: none !important; }
+.stt.s-follow { color: var(--paper); background: var(--accent); border-color: var(--accent); }
+.follow-box { border: 2px solid var(--accent); padding: 12px 16px; margin: 16px 0; }
+.follow-box h3 { font: 900 15px var(--serif); color: var(--accent); margin-bottom: 6px; }
+.follow-box ul { list-style: none; }
+.follow-box li { padding: 5px 0; border-top: 1px dotted var(--hair); font: 700 14.5px/1.5 var(--serif); }
+.drawer-h { padding: 14px 20px 4px; font: 800 12px var(--sans); letter-spacing: .15em; color: var(--ink-3); }
+.untrack { margin: 4px 20px 8px 76px; border: 0; border-bottom: 1px dotted var(--ink-3); background: none; font: 500 11.5px var(--sans); color: var(--ink-3); cursor: pointer; padding: 1px 0; }
+@media (max-width: 760px) {
+  /* 版块按钮不再悬浮，排在版块末尾，避免压住正文 */
+  .blk .blk-act { display: none; }
+  .blk .blk-fb { position: static; flex-direction: row; justify-content: flex-end; gap: 10px; margin-top: 12px; opacity: 1; transform: none; }
+  .blk .blk-fb button { width: 30px; height: 30px; }
+  .blk .blk-fb .fb-read { display: grid !important; font: 700 13px var(--sans); }
+  .blk.read .blk-fb .fb-read { background: var(--ink); color: var(--paper); }
+  .blk.half .blk-fb { justify-content: space-between; gap: 2px; }
+  .blk.half .blk-fb button { width: 26px; height: 26px; }
+}
+/* 桌面：有单条铃铛的版块，版块按钮横排放到底部，免得盖住铃铛 */
+@media (min-width: 761px) {
+  .blk:has([data-iid]) .blk-fb { top: auto; bottom: 4px; flex-direction: row; }
+}

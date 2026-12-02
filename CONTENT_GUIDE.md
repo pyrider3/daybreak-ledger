@@ -85,8 +85,17 @@ curl -X POST https://news.qnjyxh.xyz/api/section \
 - 想遇到重复就直接拒稿，在地址后加 `?strict_dup=1`，会返回 409 和重复清单。
 - **建议**：每条新闻都写上原文 `url`，链接查重比标题查重更准。
 
+### 追踪的事要有下文
+读者点单条新闻的铃铛表示“这件事有进展请告诉我”。写稿前读一下：
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" "https://news.qnjyxh.xyz/api/tracking"
+```
+
+返回每条的 `follow`（id）、`title`、`url`、`since`（开始追踪的日期）和 `last_followup`（上次后续）。查到**确实有新进展**时，在相关条目（brief / list / timeline 的 `items`，或整个版块）上写 `"follow": "<那个 id>"`，标题和正文只写新发生了什么。页面会标“后续”，并在报头下方提醒读者。没有新进展就不要写，也不要重复 `last_followup` 里报过的内容。
+
 ### 读者反馈（让晨报越来越懂你）
-读者每篇文章旁边有三个按钮：👍 多来点这类、👎 不感兴趣、🔖 收进剪报夹。bot 写稿前读一下：
+读者每篇文章旁边有三个按钮：👍 多来点这类、👎 不感兴趣、⭐ 收藏。bot 写稿前读一下：
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" "https://news.qnjyxh.xyz/api/feedback?days=30"
@@ -280,6 +289,6 @@ curl -H "Authorization: Bearer $TOKEN" "https://news.qnjyxh.xyz/api/feedback?day
 
 ## 条目 id、可信度标记、读者留意
 
-- **条目 id**：`items` 里的每一条（brief / list / timeline 等）可以写 `"id"`（字母数字、- 和 _，不超过 40 字符）；不写，服务器会按链接或标题自动生成稳定 id。读者点条目右侧的书签（“留意”）后，`GET /api/feedback` 的 `saved` 里会有条目级记录：`{date, section, block, item, title, url}`。想让同一条跨天对得上（比如开源项目用仓库全名），自己写 `id`。
+- **条目 id**：`items` 里的每一条（brief / list / timeline 等）可以写 `"id"`（字母数字、- 和 _，不超过 40 字符）；不写，服务器会按链接或标题自动生成稳定 id。读者点条目右侧的铃铛（“追踪”）后，`GET /api/feedback` 的 `saved` 里会有条目级记录：`{date, section, block, item, title, url}`。想让同一条跨天对得上（比如开源项目用仓库全名），自己写 `id`。
 - **可信度标记**：版块或条目都可以写 `"verify"`：`confirmed`（已证实）/ `rumor`（网传）/ `unverified`（待核实）/ `disputed`（有争议）。页面会在标题旁显示小标签。国内消息来源不明时请标 `rumor` 或 `unverified`。
 - **试投返回**：`?dry_run=1` 的结果里有 `duplicates`（与最近 7 天或今天别的版面重复的条目）、`others_today`（今天别的 bot 已经投了哪些版面和标题）、以及 `warnings` 里的序号冲突提醒。

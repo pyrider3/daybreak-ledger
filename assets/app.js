@@ -291,6 +291,8 @@
   const FB_ICON = {
     up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10.5V20H4v-9.5zM7 10.5 11 3.5c1.6 0 2.6 1.1 2.3 2.7L12.7 9.5H19a2 2 0 0 1 2 2.3l-1.2 6.4A2.2 2.2 0 0 1 17.6 20H7"/></svg>',
     down: '<svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(180deg)"><path d="M7 10.5V20H4v-9.5zM7 10.5 11 3.5c1.6 0 2.6 1.1 2.3 2.7L12.7 9.5H19a2 2 0 0 1 2 2.3l-1.2 6.4A2.2 2.2 0 0 1 17.6 20H7"/></svg>',
+    star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1.1 5.8-5.3-2.9-5.3 2.9 1.1-5.8-4.3-4.1 5.9-.8z"/></svg>',
+    bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.500h4"/></svg>',
     bm: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11v17l-5.5-3.8-5.5 3.8z"/></svg>',
   };
   // 条目级：稳定 id、可信度标记、留意书签
@@ -298,8 +300,8 @@
   const hash = (t) => { let h = 5381; for (const c of String(t)) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0; return h.toString(36); };
   const iidOf = (it) => String(it.id || "i" + hash(it.url || it.title || it.text || JSON.stringify(it))).replace(/[^\w-]/g, "").slice(0, 40);
   const IT = (it) => `data-iid="${esc(iidOf(it))}" data-ititle="${esc(String(it.title || it.text || "").replace(/\*\*|==|\[|\]\([^)]*\)/g, "").slice(0, 80))}" data-iurl="${esc(it.url || "")}"`;
-  const STT = (o) => (STATUS[o.verify] ? `<span class="stt s-${STATUS[o.verify][1]}">${STATUS[o.verify][0]}</span>` : "");
-  const BM = `<button type="button" class="it-bm" data-it title="留意这条" aria-label="留意这条">${FB_ICON.bm}</button>`;
+  const STT = (o) => (STATUS[o.verify] ? `<span class="stt s-${STATUS[o.verify][1]}">${STATUS[o.verify][0]}</span>` : "") + (o.follow ? '<span class="stt s-follow">后续</span>' : "");
+  const BM = `<button type="button" class="it-bm" data-it title="追踪这件事" aria-label="追踪这件事">${FB_ICON.bell}</button>`;
   const block = (b, sid, i) => {
     const id = b.id || `${sid}-${i}`;
     const span = Number.isInteger(b.span) ? Math.max(1, Math.min(12, b.span)) : DEF[b.type] || 4;
@@ -311,7 +313,7 @@
     catch (err) { console.error("版块渲染失败", b, err); inner = `<div class="unknown">这个版块（${esc(b.type)}）的数据有误，已跳过。<br><small>${esc(err.message)}</small></div>`; }
     const seq = blockSeq++;
     const tTitle = String(b.title || b.question || b.term || b.name || b.text || (arr(b.items)[0] || {}).title || (arr(b.items)[0] || {}).text || "").replace(/\*\*|==|\[|\]\([^)]*\)/g, "").slice(0, 80);
-    const fb = b.type === "notice" ? "" : `<div class="blk-fb" role="group" aria-label="反馈"><button type="button" data-fb="like" title="多来点这类 (L)" aria-label="多来点这类">${FB_ICON.up}</button><button type="button" data-fb="dislike" title="不感兴趣 (N)" aria-label="不感兴趣">${FB_ICON.down}</button><button type="button" data-fb="save" title="收进剪报夹 (S)" aria-label="收进剪报夹">${FB_ICON.bm}</button></div>`;
+    const fb = b.type === "notice" ? "" : `<div class="blk-fb" role="group" aria-label="反馈"><button type="button" data-fb="like" title="多来点这类 (L)" aria-label="多来点这类">${FB_ICON.up}</button><button type="button" data-fb="dislike" title="不感兴趣 (N)" aria-label="不感兴趣">${FB_ICON.down}</button><button type="button" data-fb="save" title="收藏本篇 (S)" aria-label="收藏本篇">${FB_ICON.star}</button><button type="button" class="fb-read" data-act="read" title="标记已读" aria-label="标记已读">✓</button></div>`;
     return `<article class="blk t-${esc(b.type)}${CLS[b.type] ? " " + CLS[b.type] : ""}${b.invert ? " inv" : ""}" id="b-${esc(id)}" data-id="${esc(id)}" data-seq="${seq}" data-title="${esc(tTitle)}" data-type="${esc(b.type)}" data-sec="${esc(sid)}" data-secname="${esc(SEC_NAME[sid] || "")}" data-tags="${esc(arr(b.tags).join(","))}" tabindex="-1" style="--span:${span};--span-md:${Number.isInteger(b.spanMd) ? b.spanMd : mdSpan};--rows:${rows}">${STATUS[b.verify] ? `<span class="stt blk-st s-${STATUS[b.verify][1]}">${STATUS[b.verify][0]}</span>` : ""}${inner}<span class="stamp">已阅<small>${pad2(day.getMonth() + 1)}·${pad2(day.getDate())}</small></span><button class="blk-act" data-act="read" title="标记已读 (X)" aria-label="标记已读">✓</button>${fb}<span class="fb-tag" aria-hidden="true">已标记：不感兴趣</span></article>`;
   };
 
@@ -550,7 +552,22 @@
     blocks.forEach((b) => fbState[b.dataset.id] && applyFb(b, fbState[b.dataset.id]));
     $$("[data-iid]").forEach((li) => li.classList.toggle("marked", !!itState[li.closest(".blk").dataset.id + "#" + li.dataset.iid]));
     updSaved();
+    showFollowUps();
   })();
+  function showFollowUps() {
+    const tracked = new Set(savedList.filter((x) => x.item && x.date < E.date).map((x) => x.item));
+    const hits = [];
+    E.sections.forEach((sec) => sec.blocks.forEach((b, j) => {
+      const bid = b.id || `${sec.id}-${j}`;
+      [b, ...arr(b.items)].forEach((it) => { if (it && it.follow && tracked.has(it.follow)) hits.push({ bid, title: it.title || it.text || b.title || "" }); });
+    }));
+    const main = $("main");
+    if (!hits.length || !main) return;
+    const box = document.createElement("div");
+    box.className = "follow-box";
+    box.innerHTML = `<h3>🔔 你追踪的事有进展</h3><ul>${hits.map((h) => `<li><a href="#b-${encodeURIComponent(h.bid)}">${md(h.title)}</a></li>`).join("")}</ul>`;
+    main.prepend(box);
+  }
   const sendFb = async (el, kind) => {
     if (!el || el.classList.contains("t-notice")) return;
     const id = el.dataset.id, was = fbState[id] || { vote: 0, saved: false }, next = { ...was };
@@ -558,7 +575,7 @@
     if (kind === "dislike") next.vote = was.vote === -1 ? 0 : -1;
     if (kind === "save") next.saved = !was.saved;
     fbState[id] = next; applyFb(el, next);
-    toast(kind === "save" ? (next.saved ? "★ 已收进剪报夹（按 B 查看）" : "已从剪报夹移除")
+    toast(kind === "save" ? (next.saved ? "★ 已收藏" : "已取消收藏")
       : next.vote === 1 ? "👍 记下了：以后多来点这类" : next.vote === -1 ? "记下了：以后少推这类" : "已取消");
     const action = kind === "save" ? (next.saved ? "save" : "unsave") : next.vote === 1 ? "like" : next.vote === -1 ? "dislike" : "unvote";
     const payload = { date: E.date, block: id, action, title: el.dataset.title, type: el.dataset.type, section: el.dataset.sec, section_name: el.dataset.secname, tags: (el.dataset.tags || "").split(",").filter(Boolean) };
@@ -574,7 +591,7 @@
     const el = li.closest(".blk"), blk = el.dataset.id, iid = li.dataset.iid, k = blk + "#" + iid;
     const on = !itState[k];
     itState[k] = on; li.classList.toggle("marked", on);
-    toast(on ? "🔖 已留意这条（按 B 查看）" : "已取消留意");
+    toast(on ? "🔔 开始追踪，有进展会告诉你" : "已停止追踪");
     const payload = { date: E.date, block: blk, item: iid, action: on ? "save" : "unsave", title: li.dataset.ititle, url: li.dataset.iurl, type: el.dataset.type, section: el.dataset.sec, section_name: el.dataset.secname, tags: (el.dataset.tags || "").split(",").filter(Boolean) };
     const lk = E.date + "#" + k;
     if (on) fbLocal[lk] = { ...payload, saved: true }; else delete fbLocal[lk];
@@ -600,16 +617,30 @@
   drawer.className = "drawer"; drawer.hidden = true;
   drawer.innerHTML = `<div class="drawer-card" role="dialog" aria-label="剪报夹"><header><h3>剪报夹</h3><span class="drawer-n"></span><button class="ibtn" data-act="drawer-close" aria-label="关闭">✕</button></header><ol class="drawer-list"></ol></div>`;
   document.body.appendChild(drawer);
+  const drawInto = () => {
+    const list = drawer.querySelector(".drawer-list");
+    const li = (x, n) => `<li><a href="${linkTo(x.date, x.block)}"><time>${esc(shortD(x.date))}</time><span>${esc(x.title || "（无标题）")}</span><small>${esc(x.section_name || "")}</small></a>${x.item ? `<button type="button" class="untrack" data-untrack="${n}">停止追踪</button>` : ""}</li>`;
+    const group = (name, f) => { const h = savedList.map((x, n) => (f(x) ? li(x, n) : "")).join(""); return h ? `<li class="drawer-h">${name}</li>${h}` : ""; };
+    drawer.querySelector(".drawer-n").textContent = `${savedList.length} 条`;
+    list.innerHTML = savedList.length ? group("🔔 追踪中", (x) => x.item) + group("★ 收藏", (x) => !x.item)
+      : `<li class="drawer-empty">还没有内容。<br>点文章的 <b>星标</b> 收藏，点单条的 <b>铃铛</b> 追踪后续。</li>`;
+  };
+  const untrack = async (x) => {
+    savedList = savedList.filter((y) => y !== x);
+    const k = x.block + "#" + x.item;
+    if (x.date === E.date) { itState[k] = false; $$("[data-iid]").forEach((el) => { if (el.closest(".blk").dataset.id + "#" + el.dataset.iid === k) el.classList.remove("marked"); }); }
+    delete fbLocal[x.date + "#" + k]; store.set("morning:fb", fbLocal);
+    updSaved(); drawInto(); toast("已停止追踪");
+    if (API && !useLocal) { try { await fetch(API + "feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date: x.date, block: x.block, item: x.item, action: "unsave" }) }); } catch { /* */ } }
+  };
   const openDrawer = () => {
     const list = drawer.querySelector(".drawer-list");
-    drawer.querySelector(".drawer-n").textContent = `${savedList.length} 篇`;
-    list.innerHTML = savedList.length ? savedList.map((x) => `<li><a href="${linkTo(x.date, x.block)}"><time>${esc(shortD(x.date))}</time><span>${esc(x.title || "（无标题）")}</span><small>${esc(x.section_name || "")}</small></a></li>`).join("")
-      : `<li class="drawer-empty">还没有收藏。<br>把鼠标移到文章上，点 <b>书签</b> 图标或按 <kbd>S</kbd> 收进来。</li>`;
+    drawInto();
     drawer.hidden = false;
     requestAnimationFrame(() => drawer.classList.add("on"));
   };
   const closeDrawer = () => { drawer.classList.remove("on"); setTimeout(() => (drawer.hidden = true), 250); };
-  drawer.addEventListener("click", (e) => { if (e.target === drawer) closeDrawer(); if (e.target.closest(".drawer-list a")) closeDrawer(); });
+  drawer.addEventListener("click", (e) => { const u = e.target.closest("[data-untrack]"); if (u) { e.stopPropagation(); untrack(savedList[+u.dataset.untrack]); return; } if (e.target === drawer) closeDrawer(); if (e.target.closest(".drawer-list a")) closeDrawer(); });
 
   // 往期搜索
   const srch = document.createElement("div");
@@ -661,6 +692,32 @@
   addEventListener("hashchange", jumpToHash);
   jumpToHash();
   if (qs.get("search")) openSearch(); // 主屏快捷方式“搜索往期”
+
+  /* ---------- 记住读到哪里 ---------- */
+  (() => {
+    const PK = KEY + ":pos";
+    const saved = store.get(PK, null);
+    let ready = false, timer = 0;
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+    const save = () => {
+      if (!ready) return;
+      if (scrollY < 400) { store.set(PK, null); return; }
+      const el = blocks.find((b) => b.getBoundingClientRect().bottom > 90);
+      if (el) store.set(PK, { id: el.dataset.id, off: Math.round(el.getBoundingClientRect().top) });
+    };
+    addEventListener("scroll", () => { clearTimeout(timer); timer = setTimeout(save, 250); }, { passive: true });
+    addEventListener("pagehide", save);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
+    setTimeout(() => {
+      const el = saved && blocks.find((b) => b.dataset.id === saved.id);
+      if (el && !location.hash && scrollY < 50) {
+        markIn(el);
+        scrollTo({ top: scrollY + el.getBoundingClientRect().top - Math.max(saved.off, 90 - el.offsetHeight), behavior: "instant" });
+        toast("已回到上次读到的位置");
+      }
+      ready = true;
+    }, 1350);
+  })();
 
   /* ---------- 插件初始化 ---------- */
   inits.forEach((f) => { try { f(app, H); } catch (err) { console.error(err); } });

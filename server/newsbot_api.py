@@ -11,6 +11,7 @@
   投稿者：请求头 X-Bot: grok（或 JSON 里 "by": "grok"）
 
   GET    /api/recent?days=7               最近几天已发过的标题和链接（写稿前查重用）
+  GET    /api/tracking                    读者正在追踪的条目（写后续时把 follow 填成它的 id）
   GET    /api/feedback?days=30            读者反馈汇总：喜欢 / 不感兴趣 / 收藏，按版面、类型、标签统计
   GET    /api/history?date=..             某天的全部历史版本
   POST   /api/rollback?date=..&rev=..     回滚到某个历史版本
@@ -235,11 +236,15 @@ def validate_block(b, p, err, warns):
         err(p + ".id", "只能用字母、数字、- 和 _")
     if "verify" in b and b["verify"] not in STATUSES:
         err(p + ".verify", "只能是 " + " / ".join(STATUSES))
+    if "follow" in b and not ID_RE.match(str(b["follow"])):
+        err(p + ".follow", "填你要跟进的条目 id（见 /api/tracking）")
     if isinstance(b.get("items"), list):
         for k, it in enumerate(b["items"]):
             if isinstance(it, dict):
                 if "verify" in it and it["verify"] not in STATUSES:
                     err(f"{p}.items[{k}].verify", "只能是 " + " / ".join(STATUSES))
+                if "follow" in it and not ID_RE.match(str(it["follow"])):
+                    err(f"{p}.items[{k}].follow", "填你要跟进的条目 id（见 /api/tracking）")
                 if "id" in it and not ID_RE.match(str(it["id"])):
                     err(f"{p}.items[{k}].id", "只能用字母、数字、- 和 _")
     # 类型专属检查
@@ -441,12 +446,12 @@ def block_items(ed):
             base = {"date": ed.get("date"), "section": s.get("id"), "section_name": s.get("name"), "block": bid, "type": b.get("type")}
             title = b.get("title") or b.get("question") or b.get("term") or b.get("name") or (b.get("text") if b.get("type") in ("notice", "poster", "quote", "telegram") else None)
             if title:
-                out.append({**base, "title": plain(title), "url": b.get("url") or ""})
+                out.append({**base, "title": plain(title), "url": b.get("url") or "", "follow": b.get("follow")})
             for it in b.get("items", []) if isinstance(b.get("items"), list) else []:
                 if isinstance(it, dict):
                     t = it.get("title") or it.get("text") or it.get("name") or it.get("headline")
                     if t and len(plain(t)) >= 6:
-                        out.append({**base, "title": plain(t), "url": it.get("url") or "", "item": True, "item_id": it.get("id")})
+                        out.append({**base, "title": plain(t), "url": it.get("url") or "", "item": True, "item_id": it.get("id"), "follow": it.get("follow")})
     return out
 
 
@@ -487,6 +492,8 @@ def dup_warnings(new, days=7):
     warns, dups = [], []
     olds = [(o, _norm(o["title"])) for o in old]
     for it in block_items(new):
+        if it.get("follow"):  # 追踪事项的后续，本来就和旧闻相似
+            continue
         n = _norm(it["title"])
         if len(n) < 6 and not it["url"]:
             continue
@@ -615,6 +622,23 @@ def fb_summary(days):
     key = lambda x: x.get("date") or ""  # noqa: E731
     return {"days": days, "liked": sorted(liked, key=key, reverse=True), "disliked": sorted(disliked, key=key, reverse=True),
             "saved": sorted(saved, key=key, reverse=True), "by_section": by_sec, "by_type": by_type, "by_tag": by_tag}
+
+
+def tracking():
+    """读者正在追踪的条目，以及每条最近一次后续报道的日期"""
+    followed = {}
+    for d in list_dates()[:30]:
+        ed = load_edition(d)
+        for x in block_items(ed) if ed else []:
+            if x.get("follow"):
+                followed.setdefault(x["follow"], {"date": d, "title": x["title"], "url": x["url"]})
+    out = {}
+    for v in fb_load().values():
+        if v.get("item") and v.get("saved"):
+            row = {"follow": v["item"], "title": v.get("title"), "url": v.get("url"), "since": v.get("date"), "section": v.get("section"), "last_followup": followed.get(v["item"])}
+            if v["item"] not in out or (row["since"] or "") < (out[v["item"]]["since"] or ""):
+                out[v["item"]] = row
+    return sorted(out.values(), key=lambda x: x["since"] or "", reverse=True)
 
 
 # ---------------------------------------------------------------- 往期搜索
@@ -878,6 +902,11 @@ class Handler(BaseHTTPRequestHandler):
             if not self.authed():
                 return
             return self.send(200, {"ok": True, **fb_summary(max(1, min(int(q.get("days") or 30), 36500)))})
+        if path == "/api/tracking":
+            if not self.authed():
+                return
+            items = tracking()
+            return self.send(200, {"ok": True, "count": len(items), "items": items})
         if path.startswith("/api/bot/"):  # 给 bot 读指南、格式规则、示例（需要密钥）
             if not self.authed():
                 return
