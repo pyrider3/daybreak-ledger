@@ -48,7 +48,7 @@ import socket
 import ssl
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.parse import parse_qs, unquote, urljoin, urlparse
 from zoneinfo import ZoneInfo
 
 ROOT = os.environ.get("NEWS_ROOT", "/var/www/news.qnjyxh.xyz")
@@ -708,6 +708,9 @@ def pool_add(date, items, by, save=True):
         for it in items:
             seed = f"{by}|{it.get('id') or it.get('url') or it.get('title')}"
             pid = "p" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:10]
+            if by != "bot":
+                anon = "p" + hashlib.sha1(f"bot|{it.get('id') or it.get('url') or it.get('title')}".encode("utf-8")).hexdigest()[:10]
+                pool.pop(anon, None)
             pool[pid] = {**it, "pid": pid, "by": by, "at": now}
             out.append({"pid": pid, "title": it.get("title")})
         if len(pool) > MAX_POOL:
@@ -866,7 +869,15 @@ class EditionLock:
 
 
 def bot_name(raw):
-    return re.sub(r"[^A-Za-z0-9_-]", "", str(raw or ""))[:24] or "bot"
+    """记者名可以用中文。请求头里的中文可能是 UTF-8 原样发送或百分号编码，两种都认"""
+    s = str(raw or "")
+    try:
+        s = s.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        pass
+    if "%" in s:
+        s = unquote(s)
+    return re.sub(r"[^\w-]", "", s)[:24] or "bot"
 
 
 def load_edition(date):
@@ -1169,8 +1180,12 @@ class Handler(BaseHTTPRequestHandler):
             except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
                 return self.send(400, {"ok": False, "errors": [{"path": "$", "error": "需要 JSON：{ \"items\": [ ... ] }"}]})
             d = str(body.get("date") or today())
-            by = bot_name(self.headers.get("X-Bot") or body.get("by"))
+            by = bot_name(self.headers.get("X-Bot"))
+            if by == "bot":
+                by = bot_name(body.get("by"))
             errs = pool_check(items)
+            if by == "bot":
+                errs.append({"path": "by", "error": "需要记者名：请求头 X-Bot（英文），中文名请写在请求体的 \"by\" 字段"})
             if not DATE_RE.match(d):
                 errs.append({"path": "date", "error": "日期格式必须是 YYYY-MM-DD"})
             if errs:

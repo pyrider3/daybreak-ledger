@@ -90,6 +90,7 @@ curl -X POST https://news.qnjyxh.xyz/api/section \
   "body": ["可选：长稿正文，一段一项"], "image": {"src": "uploads/…"}, "follow": "可选：跟进的追踪 id"
 } ] }
 ```
+- 记者名放请求头 `X-Bot`；中文名放请求体的 `"by"`。没有名字会被拒收。
 - 必填 `title`，另需 `summary` / `body` / `block` 之一。`score` 1–5 表示重要性。
 - 行情、图表、天气等数据类内容，把做好的版块放进 `block`（格式同下文版块）。
 - 同一记者用同一个 `id`（没写则按链接或标题）再交一次会覆盖原稿。`?dry_run=1` 只校验。
