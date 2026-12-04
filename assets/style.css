@@ -828,3 +828,7 @@ kbd { font: 600 11px var(--mono); border: 1px solid var(--ink-3); border-bottom-
 .left-box ul { list-style: none; margin-top: 8px; }
 .left-box li { padding: 8px 0; border-bottom: 1px dotted var(--hair); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .left-box small { margin-left: 8px; color: var(--ink-3); font-size: 11.5px; }
+
+/* 首屏以外的版块不做入场动画 */
+.blk.still, .blk.still.in { opacity: 1; transform: none; }
+.blk.still:not(.read) { transition: none; }

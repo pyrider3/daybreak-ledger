@@ -367,6 +367,17 @@
   const mq = matchMedia("(max-width: 760px)");
   const SMALL = new Set(["stat", "fact", "word", "quote", "countdown", "sky", "weather", "flashcard", "quiz", "poll", "telegram", "correction", "meter"]);
   const FOLDABLE = new Set(["lead", "story", "opinion", "classifieds", "clipping", "recipe", "versus", "letters", "review", "onthisday", "vertical", "memoriam", "table", "list", "brief", "watchlist", "ranking", "markets", "agenda"]);
+  const foldTall = () => {
+    if (!mq.matches) return;
+    blocks.forEach((b) => {
+      if (!FOLDABLE.has(b.dataset.type) || b.classList.contains("inv") || b.classList.contains("fold") || b.classList.contains("unfold") || b.scrollHeight < 640) return;
+      b.classList.add("fold");
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "fold-btn"; btn.innerHTML = "展开全部 ▾";
+      btn.addEventListener("click", (e) => { e.stopPropagation(); b.classList.toggle("fold", false); b.classList.add("unfold"); btn.remove(); });
+      b.appendChild(btn);
+    });
+  };
   const mobileLayout = () => {
     blocks.forEach((b) => {
       b.classList.toggle("half", false);
@@ -386,17 +397,9 @@
       } else flush();
     });
     flush();
-    blocks.forEach((b) => {
-      if (!FOLDABLE.has(b.dataset.type) || b.classList.contains("inv") || b.scrollHeight < 640) return;
-      b.classList.add("fold");
-      const btn = document.createElement("button");
-      btn.type = "button"; btn.className = "fold-btn"; btn.innerHTML = "展开全部 ▾";
-      btn.addEventListener("click", (e) => { e.stopPropagation(); b.classList.toggle("fold", false); b.classList.add("unfold"); btn.remove(); });
-      b.appendChild(btn);
-    });
+    foldTall();
   };
   mobileLayout();
-  setTimeout(mobileLayout, 1200); // 字体加载完再量一次高度
   mq.addEventListener("change", mobileLayout);
   const readSet = new Set(store.get(KEY + ":read", []));
   const toast = (msg) => {
@@ -438,12 +441,14 @@
     $$("[data-count]", el).forEach(countUp);
     el.dispatchEvent(new CustomEvent("blk:in", { bubbles: true }));
   };
+  // 只有首屏的版块淡入；往下的直接就在那里，快速滑动时不用等
+  blocks.forEach((b) => { if (b.getBoundingClientRect().top > innerHeight) b.classList.add("still"); });
   if ("IntersectionObserver" in window) {
     const io = new IntersectionObserver((ents) => ents.forEach((en) => {
       if (!en.isIntersecting) return;
       const el = en.target;
       // 同一行的版块做一点错峰
-      el.style.transitionDelay = ((+el.dataset.seq % 3) * 0.08).toFixed(2) + "s";
+      if (!el.classList.contains("still")) el.style.transitionDelay = ((+el.dataset.seq % 3) * 0.08).toFixed(2) + "s";
       markIn(el);
       io.unobserve(el);
     }), { rootMargin: "0px 0px -8% 0px", threshold: 0.05 });
@@ -572,7 +577,10 @@
     const box = document.createElement("div");
     box.className = "follow-box";
     box.innerHTML = `<h3>🔔 你追踪的事有进展</h3><ul>${hits.map((h) => `<li><a href="#b-${encodeURIComponent(h.bid)}">${md(h.title)}</a></li>`).join("")}</ul>`;
+    const anchor = scrollY > 50 && blocks.find((b) => b.getBoundingClientRect().bottom > 90);
+    const before = anchor ? anchor.getBoundingClientRect().top : 0;
     main.prepend(box);
+    if (anchor) { const d = anchor.getBoundingClientRect().top - before; if (Math.abs(d) > 1) scrollBy({ top: d, behavior: "instant" }); }
   }
   const sendFb = async (el, kind) => {
     if (!el || el.classList.contains("t-notice")) return;
@@ -699,34 +707,38 @@
   jumpToHash();
   if (qs.get("search")) openSearch(); // 主屏快捷方式“搜索往期”
 
-  /* ---------- 记住读到哪里 ---------- */
-  (() => {
+  /* ---------- 插件初始化 ---------- */
+  inits.forEach((f) => { try { f(app, H); } catch (err) { console.error(err); } });
+
+  /* ---------- 一次成型：字体到位、排好版、回到上次位置，再显示 ---------- */
+  {
     const PK = KEY + ":pos";
     const saved = store.get(PK, null);
-    let ready = false, timer = 0;
     if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+    app.style.opacity = "0";
+    const fonts = document.fonts ? document.fonts.ready : Promise.resolve();
+    let late = false;
+    await Promise.race([fonts, new Promise((r) => setTimeout(() => { late = true; r(); }, 150))]); // 字体已缓存时一步到位；没缓存也只多等 0.15 秒
+    foldTall();
+    const el = saved && blocks.find((b) => b.dataset.id === saved.id);
+    const place = () => scrollTo({ top: scrollY + el.getBoundingClientRect().top - Math.max(saved.off, 90 - el.offsetHeight), behavior: "instant" });
+    const restore = el && !location.hash && scrollY < 50;
+    if (restore) { markIn(el); place(); toast("已回到上次读到的位置"); }
+    app.style.opacity = "";
+    if (late) {
+      const y = scrollY;
+      fonts.then(() => { foldTall(); if (restore && Math.abs(scrollY - y) < 5) place(); });
+    }
+    let timer = 0;
     const save = () => {
-      if (!ready) return;
       if (scrollY < 400) { store.set(PK, null); return; }
-      const el = blocks.find((b) => b.getBoundingClientRect().bottom > 90);
-      if (el) store.set(PK, { id: el.dataset.id, off: Math.round(el.getBoundingClientRect().top) });
+      const top = blocks.find((b) => b.getBoundingClientRect().bottom > 90);
+      if (top) store.set(PK, { id: top.dataset.id, off: Math.round(top.getBoundingClientRect().top) });
     };
     addEventListener("scroll", () => { clearTimeout(timer); timer = setTimeout(save, 250); }, { passive: true });
     addEventListener("pagehide", save);
     document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
-    setTimeout(() => {
-      const el = saved && blocks.find((b) => b.dataset.id === saved.id);
-      if (el && !location.hash && scrollY < 50) {
-        markIn(el);
-        scrollTo({ top: scrollY + el.getBoundingClientRect().top - Math.max(saved.off, 90 - el.offsetHeight), behavior: "instant" });
-        toast("已回到上次读到的位置");
-      }
-      ready = true;
-    }, 1350);
-  })();
-
-  /* ---------- 插件初始化 ---------- */
-  inits.forEach((f) => { try { f(app, H); } catch (err) { console.error(err); } });
+  }
 
   /* ---------- 往期下拉 ---------- */
   function archiveHtml(list, cur) {
