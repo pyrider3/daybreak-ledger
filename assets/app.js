@@ -474,7 +474,10 @@
     store.set("morning:theme", t);
     toast(t === "dark" ? "🌙 已切换到夜版" : "☀️ 已切换到日版");
   };
-  const toggleTheme = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+  const toggleTheme = () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    window.MorningFx ? window.MorningFx.ink(() => setTheme(next)) : setTheme(next);
+  };
 
   /* ---------- 当前版块 & 键盘 ---------- */
   let cur = -1;
@@ -724,6 +727,7 @@
     const place = () => scrollTo({ top: scrollY + el.getBoundingClientRect().top - Math.max(saved.off, 90 - el.offsetHeight), behavior: "instant" });
     const restore = el && !location.hash && scrollY < 50;
     if (restore) { markIn(el); place(); toast("已回到上次读到的位置"); }
+    document.dispatchEvent(new CustomEvent("paper:ready", { detail: { date: E.date, restored: !!restore } }));
     app.style.opacity = "";
     if (late) {
       const y = scrollY;
