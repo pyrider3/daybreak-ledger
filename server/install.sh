@@ -63,6 +63,13 @@ if [ ! -s /etc/newsbot/token ]; then
 fi
 chown root:newsbot /etc/newsbot/token; chmod 640 /etc/newsbot/token
 
+# 记者密钥：只能交稿到稿件池，不能发布
+if [ ! -s /etc/newsbot/reporter_token ]; then
+  (umask 027; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > /etc/newsbot/reporter_token)
+  echo "已生成记者密钥 /etc/newsbot/reporter_token"
+fi
+chown root:newsbot /etc/newsbot/reporter_token; chmod 640 /etc/newsbot/reporter_token
+
 systemctl daemon-reload
 systemctl enable newsbot >/dev/null 2>&1
 systemctl restart newsbot

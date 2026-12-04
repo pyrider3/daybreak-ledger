@@ -323,6 +323,12 @@
     <div class="grid-wrap"><div class="grid">${(s.blocks || []).map((b, j) => block(b, s.id, j)).join("")}</div></div>
   </section>`;
 
+  const leftovers = () => {
+    const l = arr(E.leftovers).filter((x) => x && x.title);
+    if (!l.length) return "";
+    return `<details class="left-box"><summary>未上版 ${l.length} 条 ▾</summary><ul>${l.map((x) => `<li>${/^https?:\/\//.test(x.url || "") ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}<small>${esc([x.source, x.by].filter(Boolean).join(" · "))}</small></li>`).join("")}</ul></details>`;
+  };
+
   const footer = () => `
   <footer class="sheet foot">
     <div class="rule-double"></div>
@@ -344,7 +350,7 @@
   else if (E.date < todayStr) { banner = `<div class="stale"><span>☕ 这是 <b>${fmtD(E.date)}</b> 的报纸，今天的晨报还在印刷中，送达后会自动刷新。</span><span class="stale-nav">${nav}</span></div>`; }
   if (!wantDate && !window.EDITION) watchLatest();
   let body;
-  try { body = masthead() + ticker() + `<main class="sheet">${banner ? `<div class="stale-wrap">${banner}</div>` : ""}${tldr()}${sections.map(section).join("")}</main>` + footer(); }
+  try { body = masthead() + ticker() + `<main class="sheet">${banner ? `<div class="stale-wrap">${banner}</div>` : ""}${tldr()}${sections.map(section).join("")}${leftovers()}</main>` + footer(); }
   catch (err) { console.error(err); body = `<main class="sheet"><p class="unknown" style="margin-top:40px">这一期的数据格式有误：${esc(err.message)}</p></main>`; }
   app.innerHTML = body;
   try { const sy = sessionStorage.getItem("morning:sy"); if (sy != null) { sessionStorage.removeItem("morning:sy"); requestAnimationFrame(() => scrollTo(0, +sy)); } } catch { /* */ }

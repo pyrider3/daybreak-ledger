@@ -11,6 +11,9 @@
   投稿者：请求头 X-Bot: grok（或 JSON 里 "by": "grok"）
 
   GET    /api/recent?days=7               最近几天已发过的标题和链接（写稿前查重用）
+  POST   /api/pool                        记者交稿到稿件池（页面上看不到）
+  GET    /api/pool?date=..                读稿件池
+  POST   /api/compose                     总编按稿件 id 编排并发布整期
   GET    /api/tracking                    读者正在追踪的条目（写后续时把 follow 填成它的 id）
   GET    /api/feedback?days=30            读者反馈汇总：喜欢 / 不感兴趣 / 收藏，按版面、类型、标签统计
   GET    /api/history?date=..             某天的全部历史版本
@@ -50,6 +53,7 @@ from zoneinfo import ZoneInfo
 
 ROOT = os.environ.get("NEWS_ROOT", "/var/www/news.qnjyxh.xyz")
 TOKEN_FILE = os.environ.get("NEWS_TOKEN_FILE", "/etc/newsbot/token")
+REPORTER_TOKEN_FILE = os.environ.get("NEWS_REPORTER_TOKEN_FILE", "/etc/newsbot/reporter_token")  # 记者密钥：只能交稿，不能发布
 DATA_DIR = os.environ.get("NEWS_DATA", "/var/lib/newsbot")  # 历史版本、读者反馈（不在网站目录里，外部看不到）
 DEV_STATIC = None
 PASS_FILE = os.environ.get("NEWS_PASS_FILE", "/etc/newsbot/reader_pass")      # 阅读密码（哈希），由 news-lock 写入
@@ -641,6 +645,147 @@ def tracking():
     return sorted(out.values(), key=lambda x: x["since"] or "", reverse=True)
 
 
+# ---------------------------------------------------------------- 稿件池：记者交稿，总编按稿件 id 编排
+MAX_POOL = 300
+POOL_TEXT = ("topic", "title", "summary", "source", "url", "why", "kicker", "deck", "tag")
+
+
+def pool_file(date):
+    return os.path.join(DATA_DIR, "pool", date + ".json")
+
+
+def pool_load(date):
+    try:
+        with open(pool_file(date), encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def pool_check(items):
+    errs = []
+
+    def err(path, msg):
+        errs.append({"path": path, "error": msg})
+
+    if not isinstance(items, list) or not items:
+        err("items", "必须是非空数组")
+        return errs
+    for i, it in enumerate(items):
+        p = f"items[{i}]"
+        if not isinstance(it, dict):
+            err(p, "必须是对象")
+            continue
+        if not is_str(it.get("title")):
+            err(p + ".title", "必填")
+        if not (is_str(it.get("summary")) or it.get("body") or isinstance(it.get("block"), dict)):
+            err(p + ".summary", "summary、body、block 至少要有一个")
+        for k in POOL_TEXT:
+            if k in it and not isinstance(it[k], str):
+                err(f"{p}.{k}", "必须是字符串")
+        if it.get("url") and not str(it["url"]).startswith(("https://", "http://")):
+            err(p + ".url", "必须是 http(s) 链接")
+        if "score" in it and it["score"] not in (1, 2, 3, 4, 5):
+            err(p + ".score", "必须是 1–5 的整数")
+        if "verify" in it and it["verify"] not in STATUSES:
+            err(p + ".verify", "只能是 " + " / ".join(STATUSES))
+        for k in ("id", "follow"):
+            if k in it and not ID_RE.match(str(it[k])):
+                err(f"{p}.{k}", "只能用字母、数字、- 和 _（不超过 40 字符）")
+        if "block" in it:
+            validate_block(it["block"], p + ".block", err, [])
+        if len(json.dumps(it, ensure_ascii=False)) > 20000:
+            err(p, "单条稿件太长")
+    return errs
+
+
+def pool_add(date, items, by, save=True):
+    """同一个记者用同一个 id（或链接、标题）再交一次，会覆盖原稿"""
+    now = dt.datetime.now(TZ).strftime("%H:%M")
+    with EditionLock():
+        pool = pool_load(date)
+        out = []
+        for it in items:
+            seed = f"{by}|{it.get('id') or it.get('url') or it.get('title')}"
+            pid = "p" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:10]
+            pool[pid] = {**it, "pid": pid, "by": by, "at": now}
+            out.append({"pid": pid, "title": it.get("title")})
+        if len(pool) > MAX_POOL:
+            raise ValueError(f"今天的稿件超过 {MAX_POOL} 条了")
+        if save:
+            os.makedirs(os.path.dirname(pool_file(date)), exist_ok=True)
+            write_json(pool_file(date), pool)
+            cutoff = (dt.date.fromisoformat(today()) - dt.timedelta(days=30)).isoformat()
+            for n in os.listdir(os.path.dirname(pool_file(date))):
+                if n.endswith(".json") and n[:-5] < cutoff:
+                    os.remove(os.path.join(os.path.dirname(pool_file(date)), n))
+    return out
+
+
+def compose(body, pool):
+    """把总编稿里的 "pick": 稿件id 换成稿件原文。链接、正文、来源、可信度一律以原稿为准"""
+    errs, used = [], set()
+
+    def get(node, path):
+        ids = [node.pop("pick")] + list(node.pop("also", None) or [])
+        rows = []
+        for pid in ids:
+            if not isinstance(pid, str) or pid not in pool:
+                errs.append({"path": path, "error": f"稿件池里没有 {pid!r}"})
+                return None, []
+            used.add(pid)
+            rows.append(pool[pid])
+        return rows[0], rows
+
+    def fill(node, path, is_item):
+        row, rows = get(node, path)
+        if row is None:
+            return node
+        if not is_item and isinstance(row.get("block"), dict):  # 记者做好的版块（行情、图表等）原样用，总编只调版式
+            return {**row["block"], **{k: v for k, v in node.items() if k in ("id", "span", "spanMd", "rows", "title", "kicker", "type")}}
+        out = dict(node)
+        out.setdefault("title", row.get("title"))
+        for k in ("url", "verify", "follow"):
+            out.pop(k, None)
+            if row.get(k):
+                out[k] = row[k]
+        sources = list(dict.fromkeys(r["source"] for r in rows if r.get("source")))
+        out.pop("source", None)
+        if sources:
+            out["source"] = "、".join(sources)
+        if is_item:
+            out["text"] = row.get("summary") or ""
+            if row.get("tag"):
+                out.setdefault("tag", row["tag"])
+            if row.get("id"):
+                out["id"] = row["id"]
+        else:
+            out["body"] = row.get("body") or [row.get("summary") or ""]
+            for k in ("deck", "kicker", "image", "tags"):
+                if row.get(k):
+                    out.setdefault(k, row[k])
+            if row.get("body") and row.get("summary"):
+                out.setdefault("deck", row["summary"])
+        return out
+
+    secs = body.get("sections")
+    for i, s in enumerate(secs if isinstance(secs, list) else []):
+        if not isinstance(s, dict) or not isinstance(s.get("blocks"), list):
+            continue
+        for j, b in enumerate(s["blocks"]):
+            if not isinstance(b, dict):
+                continue
+            path = f"sections[{i}].blocks[{j}]"
+            if "pick" in b:
+                b = fill(b, path, False)
+            if isinstance(b.get("items"), list):
+                b["items"] = [fill(it, f"{path}.items[{k}]", True) if isinstance(it, dict) and "pick" in it else it for k, it in enumerate(b["items"])]
+            s["blocks"][j] = b
+    left = sorted((r for p, r in pool.items() if p not in used), key=lambda r: -r.get("score", 3))
+    body["leftovers"] = [{k: r.get(k) for k in ("title", "url", "source", "by", "score") if r.get(k)} for r in left]
+    return errs, len(used)
+
+
 # ---------------------------------------------------------------- 往期搜索
 _search_cache = {}
 
@@ -837,17 +982,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def authed(self):
-        try:
-            with open(TOKEN_FILE, encoding="utf-8") as f:
-                token = f.read().strip()
-        except OSError:
+    def authed(self, reporter=False):
+        """reporter=True 的接口记者密钥也能用；其余只认总编（投稿）密钥"""
+        def read(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    return f.read().strip()
+            except OSError:
+                return ""
+        token = read(TOKEN_FILE)
+        if not token:
             self.send(500, {"ok": False, "error": "服务器未配置密钥"})
             return False
         got = self.headers.get("Authorization", "")
         got = got[7:].strip() if got.lower().startswith("bearer ") else self.headers.get("X-Token", "")
-        if token and hmac.compare_digest(got.encode(), token.encode()):
+        if hmac.compare_digest(got.encode(), token.encode()):
             return True
+        rt = read(REPORTER_TOKEN_FILE)
+        if rt and hmac.compare_digest(got.encode(), rt.encode()):
+            if reporter:
+                return True
+            self.send(403, {"ok": False, "error": "记者密钥只能交稿到 /api/pool，发布要由总编完成"})
+            return False
         self.send(401, {"ok": False, "error": "密钥错误或缺失：请带上请求头 Authorization: Bearer <密钥>"})
         return False
 
@@ -892,23 +1048,31 @@ class Handler(BaseHTTPRequestHandler):
             saved = sorted((v for v in st.values() if v.get("saved")), key=lambda v: v.get("saved_at") or "", reverse=True)[:200]
             return self.send(200, {"ok": True, "date": d, "votes": votes, "items": items, "saved": [{k: v.get(k) for k in ("date", "section_name", "block", "item", "type", "title", "url")} for v in saved]})
         # ---- bot 端
+        if path == "/api/pool":
+            if not self.authed(reporter=True):
+                return
+            d = q.get("date") or today()
+            if not DATE_RE.match(d):
+                return self.send(400, {"ok": False, "error": "日期格式必须是 YYYY-MM-DD"})
+            rows = sorted(pool_load(d).values(), key=lambda r: (-r.get("score", 3), r.get("at", "")))
+            return self.send(200, {"ok": True, "date": d, "count": len(rows), "items": rows})
         if path == "/api/recent":
-            if not self.authed():
+            if not self.authed(reporter=True):
                 return
             days = max(1, min(int(q.get("days") or 7), 60))
             items = recent_items(days)
             return self.send(200, {"ok": True, "days": days, "count": len(items), "items": [{k: v for k, v in x.items() if k != "item"} for x in items]})
         if path == "/api/feedback":
-            if not self.authed():
+            if not self.authed(reporter=True):
                 return
             return self.send(200, {"ok": True, **fb_summary(max(1, min(int(q.get("days") or 30), 36500)))})
         if path == "/api/tracking":
-            if not self.authed():
+            if not self.authed(reporter=True):
                 return
             items = tracking()
             return self.send(200, {"ok": True, "count": len(items), "items": items})
         if path.startswith("/api/bot/"):  # 给 bot 读指南、格式规则、示例（需要密钥）
-            if not self.authed():
+            if not self.authed(reporter=True):
                 return
             name = path.rsplit("/", 1)[-1]
             files = {"guide": ("guide.md", "text/markdown"), "schema": ("schema.json", "application/json"), "sample": ("sample-edition.json", "application/json")}
@@ -933,7 +1097,7 @@ class Handler(BaseHTTPRequestHandler):
             d = q.get("date") or today()
             return self.send(200, {"ok": True, "date": d, "revisions": list_history(d) if DATE_RE.match(d) else []})
         if path == "/api/edition":
-            if not self.authed():
+            if not self.authed(reporter=True):
                 return
             d = q.get("date") or today()
             ed = load_edition(d) if DATE_RE.match(d) else None
@@ -993,8 +1157,69 @@ class Handler(BaseHTTPRequestHandler):
             if DEV_STATIC and not session_ok(self.headers.get("Cookie")):
                 return self.send(401, {"ok": False, "error": "需要登录"})
             return self.reader_feedback()
-        if not self.authed():
+        if not self.authed(reporter=path in ("/api/pool", "/api/media")):
             return
+        if path == "/api/pool":
+            raw = self.body(MAX_EDITION)
+            if raw is None:
+                return
+            try:
+                body = json.loads(raw.decode("utf-8"))
+                items = body["items"]
+            except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
+                return self.send(400, {"ok": False, "errors": [{"path": "$", "error": "需要 JSON：{ \"items\": [ ... ] }"}]})
+            d = str(body.get("date") or today())
+            by = bot_name(self.headers.get("X-Bot") or body.get("by"))
+            errs = pool_check(items)
+            if not DATE_RE.match(d):
+                errs.append({"path": "date", "error": "日期格式必须是 YYYY-MM-DD"})
+            if errs:
+                return self.send(400, {"ok": False, "errors": errs})
+            old = recent_items(7, exclude_date=d)
+            warns = []
+            for it in items:
+                hit = next((o for o in old if it.get("url") and o.get("url") == it["url"]), None)
+                if hit and not it.get("follow"):
+                    warns.append(f"《{it['title'][:30]}》的链接在 {hit['date']} 报过了")
+            dry = q.get("dry_run") in ("1", "true")
+            try:
+                added = pool_add(d, items, by, save=not dry)
+            except ValueError as e:
+                return self.send(400, {"ok": False, "errors": [{"path": "items", "error": str(e)}]})
+            return self.send(200, {"ok": True, "date": d, "by": by, "dry_run": dry, "added": added, "warnings": warns, "pool_size": len(pool_load(d))})
+        if path == "/api/compose":
+            raw = self.body(MAX_EDITION)
+            if raw is None:
+                return
+            try:
+                body = json.loads(raw.decode("utf-8"))
+                assert isinstance(body, dict)
+            except (UnicodeDecodeError, json.JSONDecodeError, AssertionError):
+                return self.send(400, {"ok": False, "errors": [{"path": "$", "error": "不是合法的 JSON 对象"}]})
+            d = str(body.get("date") or today())
+            if not DATE_RE.match(d):
+                return self.send(400, {"ok": False, "errors": [{"path": "date", "error": "日期格式必须是 YYYY-MM-DD"}]})
+            body["date"] = d
+            by = bot_name(self.headers.get("X-Bot") or body.pop("by", None))
+            pool = pool_load(d)
+            if not pool:
+                return self.send(409, {"ok": False, "errors": [{"path": "$", "error": f"{d} 的稿件池是空的"}]})
+            cerrs, n_used = compose(body, pool)
+            errs, warns = validate(body)
+            errs = cerrs + errs
+            if errs:
+                return self.send(400, {"ok": False, "errors": errs, "warnings": warns})
+            stamp_item_ids(body)
+            mine = {x.get("id") for x in body["sections"]}
+            gone = [x.get("name") for x in (load_edition(d) or {}).get("sections", []) if x.get("id") not in mine]
+            if gone:
+                warns.append("整期替换会撤下现有版面：" + "、".join(map(str, gone)))
+            info = {"ok": True, "date": d, "used": n_used, "unused": len(body["leftovers"]), "warnings": warns}
+            if q.get("dry_run") in ("1", "true"):
+                return self.send(200, {**info, "dry_run": True})
+            ed, idx, changed, rev = publish(body, by, "replace")
+            latest = bool(idx) and idx[0]["date"] == d
+            return self.send(200, {**info, "issue": ed["issue"], "rev": rev, "url": SITE + "/" + ("" if latest else f"?date={d}")})
         if path == "/api/rollback":
             d, rev = q.get("date") or "", q.get("rev") or ""
             if not DATE_RE.match(d) or not re.match(r"^[0-9]{6,9}-[0-9a-f]{4}$", rev):

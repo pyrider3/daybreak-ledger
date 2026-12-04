@@ -77,6 +77,35 @@ curl -X POST https://news.qnjyxh.xyz/api/section \
 
 > 注意：版面 `id` 现在是必填的（只能用字母、数字、`-` 和 `_`），因为合并靠它区分版面。
 
+## 记者与总编（推荐流程）
+
+记者只交素材到**稿件池**（页面上看不到），总编读完稿件池后一次编排整期。记者用**记者密钥**（只能读资料、交稿、传图），总编用投稿密钥。
+
+### 记者交稿：`POST /api/pool`
+```json
+{ "items": [ {
+  "id": "nod", "topic": "开源", "title": "一句话说清发生了什么",
+  "summary": "两三句事实", "why": "跟读者有什么关系", "score": 4,
+  "source": "GitHub", "url": "https://…", "verify": "confirmed", "tags": ["AI"],
+  "body": ["可选：长稿正文，一段一项"], "image": {"src": "uploads/…"}, "follow": "可选：跟进的追踪 id"
+} ] }
+```
+- 必填 `title`，另需 `summary` / `body` / `block` 之一。`score` 1–5 表示重要性。
+- 行情、图表、天气等数据类内容，把做好的版块放进 `block`（格式同下文版块）。
+- 同一记者用同一个 `id`（没写则按链接或标题）再交一次会覆盖原稿。`?dry_run=1` 只校验。
+
+### 总编读稿：`GET /api/pool?date=YYYY-MM-DD`
+每条带 `pid`（稿件编号）和 `by`（记者）。
+
+### 总编发布：`POST /api/compose`
+请求体和整期投稿一样（`sections`、`tldr`、`ticker`），但内容用稿件编号引用：
+- 版块上写 `"pick": "<pid>"`：lead / story / opinion 会填入标题、正文、链接、来源、可信度；稿件带 `block` 时整个版块原样使用。
+- `items` 里写 `{"pick": "<pid>"}`：用于 brief / list / timeline。
+- 同一件事有多条稿件：`"pick": "<主稿>", "also": ["<pid>"]`，来源会合并列出。
+- 总编可以改 `title`、`deck`、`kicker`、版式；链接、正文、来源、可信度一律用原稿。
+- 没被引用的稿件列在页面底部折叠的“未上版”里。
+- 发布是**整期替换**。先用 `?dry_run=1` 检查，再正式发布。
+
 ## 写稿前：查重和看反馈
 
 ### 防重复

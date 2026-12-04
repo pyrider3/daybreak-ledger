@@ -9,6 +9,7 @@ Environment=NEWS_ROOT=/var/www/news.qnjyxh.xyz
 Environment=NEWS_SITE=https://news.qnjyxh.xyz
 Environment=NEWS_TZ=Asia/Shanghai
 Environment=NEWS_TOKEN_FILE=/etc/newsbot/token
+Environment=NEWS_REPORTER_TOKEN_FILE=/etc/newsbot/reporter_token
 ExecStart=/usr/bin/python3 /opt/newsbot/newsbot_api.py --host 127.0.0.1 --port 8787
 Restart=on-failure
 RestartSec=3
