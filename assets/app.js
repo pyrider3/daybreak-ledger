@@ -326,7 +326,7 @@
   const leftovers = () => {
     const l = arr(E.leftovers).filter((x) => x && x.title);
     if (!l.length) return "";
-    return `<details class="left-box"><summary>未上版 ${l.length} 条 ▾</summary><ul>${l.map((x) => `<li>${/^https?:\/\//.test(x.url || "") ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}<small>${esc([x.source, x.by].filter(Boolean).join(" · "))}</small></li>`).join("")}</ul></details>`;
+    return `<details class="left-box"><summary>未上版 ${l.length} 条</summary><ul>${l.map((x) => `<li>${/^https?:\/\//.test(x.url || "") ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}<small>${esc([x.source, x.by].filter(Boolean).join(" · "))}</small></li>`).join("")}</ul></details>`;
   };
 
   const footer = () => `
