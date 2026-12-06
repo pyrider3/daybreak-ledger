@@ -14,6 +14,7 @@
   POST   /api/pool                        记者交稿到稿件池（页面上看不到）
   GET    /api/pool?date=..                读稿件池
   POST   /api/compose                     总编按稿件 id 编排并发布整期
+  GET    /api/decisions?days=7            读者拍板的结果和还没定的事（只认总编密钥）
   GET    /api/tracking                    读者正在追踪的条目（写后续时把 follow 填成它的 id）
   GET    /api/feedback?days=30            读者反馈汇总：喜欢 / 不感兴趣 / 收藏，按版面、类型、标签统计
   GET    /api/history?date=..             某天的全部历史版本
@@ -90,6 +91,7 @@ BLOCKS = {
     "comic": {"panels": L}, "versus": {"left": O, "right": O}, "memoriam": {"name": S}, "correction": {"items": L},
     "letters": {"items": L}, "map": {"points": L}, "heatmap": {"values": L}, "donut": {"items": L},
     "linechart": {"series": L}, "ranking": {"items": L}, "meter": {"items": L},
+    "decide": {"title": S},
     "quiz": {"question": S, "options": L, "answer": A}, "poll": {"question": S, "options": L},
     "flashcard": {"cards": L}, "crossword": {"grid": L, "across": L, "down": L}, "sky": {"sunrise": S, "sunset": S},
     "recipe": {"title": S, "ingredients": L, "steps": L}, "review": {"items": L}, "watchlist": {"items": L},
@@ -252,6 +254,32 @@ def validate_block(b, p, err, warns):
                 if "id" in it and not ID_RE.match(str(it["id"])):
                     err(f"{p}.items[{k}].id", "只能用字母、数字、- 和 _")
     # 类型专属检查
+    if t == "decide":
+        mode = b.get("mode", "single")
+        if mode not in DECIDE_MODES:
+            err(p + ".mode", "只能是 " + " / ".join(DECIDE_MODES))
+        for key, need in (("options", mode in ("single", "multi")), ("items", mode in DECIDE_PER_ITEM or mode == "rank"), ("fields", mode == "form")):
+            v = b.get(key)
+            if need and (not isinstance(v, list) or not v):
+                err(f"{p}.{key}", f"mode={mode} 时必须是非空数组")
+        labels = [o.get("label") if isinstance(o, dict) else o for o in b.get("options") or []]
+        if not all(is_str(x) and len(x) <= 80 for x in labels):
+            err(p + ".options", "每个选项是字符串，或带 label 的对象（label 不超过 80 字）")
+        if mode in DECIDE_PER_ITEM + ("rank",) and not all(isinstance(x, dict) and is_str(x.get("title") or x.get("text")) for x in b.get("items") or []):
+            err(p + ".items", "每一项要有 title")
+        if mode == "form" and not all(isinstance(x, dict) and is_str(x.get("label")) and x.get("type", "text") in ("text", "number", "date", "time", "select", "toggle")
+                                      and (x.get("type") != "select" or isinstance(x.get("options"), list)) for x in b.get("fields") or []):
+            err(p + ".fields", "每个字段要有 label；type 只能是 text / number / date / time / select / toggle（select 要有 options）")
+        if mode in ("slider", "number"):
+            for k in ("min", "max", "step", "value"):
+                if k in b and (isinstance(b[k], bool) or not isinstance(b[k], (int, float))):
+                    err(f"{p}.{k}", "必须是数字")
+        if mode in DECIDE_PER_ITEM:
+            ids = [str(x.get("id")) for x in b.get("items") or [] if isinstance(x, dict) and x.get("id")]
+            if len(ids) != len(b.get("items") or []) or len(set(ids)) != len(ids):
+                err(p + ".items", f"mode={mode} 时每一项要有不重复的 id")
+        if not b.get("id"):
+            warns.append(f"{p}: 决断版块建议写固定的 id，方便按 id 读回答")
     if t == "video" and not any(b.get(k) for k in ("src", "bilibili", "youtube", "embed")):
         err(p, "video 需要 src / bilibili / youtube / embed 其中之一")
     if t == "video" and b.get("embed") and not str(b["embed"]).startswith("https://"):
@@ -643,6 +671,52 @@ def tracking():
             if v["item"] not in out or (row["since"] or "") < (out[v["item"]]["since"] or ""):
                 out[v["item"]] = row
     return sorted(out.values(), key=lambda x: x["since"] or "", reverse=True)
+
+
+# ---------------------------------------------------------------- 决断：读者在页面上拍板，总编用 /api/decisions 读回去
+DECIDE_MODES = ("single", "multi", "yesno", "text", "scale", "triage", "swipe", "checklist", "rank", "slider", "number", "date", "form")
+DECIDE_PER_ITEM = ("triage", "swipe", "checklist")  # 一项一项存的
+DEC_FILE = lambda: os.path.join(DATA_DIR, "decisions.json")  # noqa: E731
+
+
+def dec_load():
+    try:
+        with open(DEC_FILE(), encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def decide_blocks(date):
+    """这一期里要读者决断的版块：[(版块 id, 版块, 版面名)]。没写 id 的和页面一样用 版面id-序号"""
+    out = []
+    for s in (load_edition(date) or {}).get("sections", []):
+        for j, b in enumerate(s.get("blocks", [])):
+            if b.get("type") == "decide":
+                out.append((str(b.get("id") or f"{s.get('id')}-{j}"), b, s.get("name")))
+    return out
+
+
+def decisions(days):
+    """最近几天的决断：已答的（带回答）和还没答的。同一 id 在多天出现时，答过就不再算待办"""
+    st = dec_load()
+    cutoff = (dt.date.fromisoformat(today()) - dt.timedelta(days=days)).isoformat()
+    answered, pending, seen = [], [], set()
+    for date in list_dates():  # 新的在前
+        if date < cutoff:
+            continue
+        for bid, b, sec in decide_blocks(date):
+            rows = {k: v for k, v in st.items() if v.get("date") == date and v.get("block") == bid and v.get("title") == b.get("title")}
+            row = {"date": date, "block": bid, "title": b.get("title"), "mode": b.get("mode", "single"), "section": sec}
+            answers = [{k: v[k] for k in ("item", "item_title", "choice", "note", "at") if v.get(k)} for v in rows.values()]
+            if answers:
+                answered.append({**row, "answers": answers})
+            total = len(b.get("items") or []) if row["mode"] in DECIDE_PER_ITEM else 1
+            done = sum(1 for v in rows.values() if v.get("choice") and v["choice"] != ["稍后再说"])
+            if done < total and bid not in seen:
+                pending.append({**row, "left": total - done})
+            seen.add(bid)
+    return answered, pending
 
 
 # ---------------------------------------------------------------- 稿件池：记者交稿，总编按稿件 id 编排
@@ -1057,7 +1131,10 @@ class Handler(BaseHTTPRequestHandler):
             votes = {v["block"]: {"vote": v.get("vote", 0), "saved": bool(v.get("saved"))} for v in st.values() if v.get("date") == d and not v.get("item")}
             items = {f"{v['block']}#{v['item']}": True for v in st.values() if v.get("date") == d and v.get("item") and v.get("saved")}
             saved = sorted((v for v in st.values() if v.get("saved")), key=lambda v: v.get("saved_at") or "", reverse=True)[:200]
-            return self.send(200, {"ok": True, "date": d, "votes": votes, "items": items, "saved": [{k: v.get(k) for k in ("date", "section_name", "block", "item", "type", "title", "url")} for v in saved]})
+            mine = {f"{v['block']}#{v.get('item', '')}": {"choice": v.get("choice", []), "note": v.get("note", ""), "title": v.get("title"), "at": v.get("at")}
+                    for v in dec_load().values() if v.get("date") == d}
+            waiting = [x for x in decisions(14)[1] if x["date"] < d]
+            return self.send(200, {"ok": True, "decisions": mine, "pending": waiting, "date": d, "votes": votes, "items": items, "saved": [{k: v.get(k) for k in ("date", "section_name", "block", "item", "type", "title", "url")} for v in saved]})
         # ---- bot 端
         if path == "/api/pool":
             if not self.authed(reporter=True):
@@ -1077,6 +1154,11 @@ class Handler(BaseHTTPRequestHandler):
             if not self.authed(reporter=True):
                 return
             return self.send(200, {"ok": True, **fb_summary(max(1, min(int(q.get("days") or 30), 36500)))})
+        if path == "/api/decisions":  # 私人决定：只给总编密钥
+            if not self.authed():
+                return
+            answered, pending = decisions(max(1, min(int(q.get("days") or 7), 60)))
+            return self.send(200, {"ok": True, "answered": answered, "pending": pending})
         if path == "/api/tracking":
             if not self.authed(reporter=True):
                 return
@@ -1168,6 +1250,10 @@ class Handler(BaseHTTPRequestHandler):
             if DEV_STATIC and not session_ok(self.headers.get("Cookie")):
                 return self.send(401, {"ok": False, "error": "需要登录"})
             return self.reader_feedback()
+        if path == "/api/reader/decide":
+            if DEV_STATIC and not session_ok(self.headers.get("Cookie")):
+                return self.send(401, {"ok": False, "error": "需要登录"})
+            return self.reader_decide()
         if not self.authed(reporter=path in ("/api/pool", "/api/media")):
             return
         if path == "/api/pool":
@@ -1396,6 +1482,42 @@ class Handler(BaseHTTPRequestHandler):
                 st[key] = v
             fb_save(st)
         return self.send(200, {"ok": True, "vote": v.get("vote", 0), "saved": bool(v.get("saved")), **({"item": item} if item else {})})
+
+    def reader_decide(self):
+        origin = self.headers.get("Origin") or ""
+        if origin and urlparse(origin).hostname not in (urlparse(SITE).hostname, "localhost", "127.0.0.1"):
+            return self.send(403, {"ok": False, "error": "来源不对"})
+        raw = self.body(16 * 1024)
+        if raw is None:
+            return
+        try:
+            b = json.loads(raw.decode("utf-8"))
+            d, blk, item = str(b.get("date") or ""), str(b.get("block") or ""), str(b.get("item") or "")
+            choice = [str(x)[:300] for x in (b.get("choice") or [])][:30]
+            note = str(b.get("note") or "").strip()[:1000]
+        except Exception:  # noqa: BLE001
+            return self.send(400, {"ok": False, "error": "不是合法的 JSON"})
+        hit = next((x for x in decide_blocks(d) if x[0] == blk), None) if DATE_RE.match(d) else None
+        if not hit:
+            return self.send(404, {"ok": False, "error": "这一期没有这个决断版块"})
+        row = {"date": d, "block": blk, "title": hit[1].get("title"), "choice": choice, "note": note,
+               "at": dt.datetime.now(TZ).isoformat(timespec="seconds")}
+        if item:
+            it = next((x for x in hit[1].get("items") or [] if str(x.get("id")) == item), None)
+            if not it:
+                return self.send(404, {"ok": False, "error": "没有这一项"})
+            row.update(item=item, item_title=str(it.get("title") or it.get("text"))[:120])
+        with EditionLock():
+            st = dec_load()
+            if len(st) > 20000:
+                return self.send(507, {"ok": False, "error": "记录太多了"})
+            key = f"{d}#{blk}#{item}"
+            if choice or note:
+                st[key] = row
+            else:
+                st.pop(key, None)
+            write_json(DEC_FILE(), st)
+        return self.send(200, {"ok": True})
 
     # ---- DELETE
     def do_DELETE(self):

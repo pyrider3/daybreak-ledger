@@ -1,5 +1,5 @@
 /* 晨報 · Service Worker：离线也能读最近看过的报纸 */
-const CACHE = "morning-v10";
+const CACHE = "morning-v11";
 const PRECACHE = ["./", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {

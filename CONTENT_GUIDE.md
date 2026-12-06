@@ -107,6 +107,42 @@ curl -X POST https://news.qnjyxh.xyz/api/section \
 - 没被引用的稿件列在页面底部折叠的“未上版”里。
 - 发布是**整期替换**。先用 `?dry_run=1` 检查，再正式发布。
 
+## 决断版块 `decide`：让读者拍板
+
+要读者做决定的事（生活安排、要不要买、几件待办怎么处理）用 `decide`，不要用 `poll`（投票只存在读者本机，bot 读不到）。
+
+```json
+{ "type": "decide", "id": "rent-renew", "title": "房租下月到期，续不续？",
+  "context": "房东报价涨 5%，周三前要回话。", "due": "周三",
+  "mode": "single",
+  "options": [
+    { "label": "续一年", "desc": "月租多 150", "recommend": true },
+    { "label": "只续半年", "desc": "单价更高，但灵活" },
+    { "label": "不续，找房" }
+  ] }
+```
+
+| mode | 读者看到 | 需要 |
+|---|---|---|
+| `single` | 单选，点一下就记下 | `options` |
+| `multi` | 多选，点“确定” | `options` |
+| `yesno` | 同意 / 不同意（想改文字就给 `options`） | |
+| `text` | 一个输入框 | |
+| `scale` | 1–5 打分 | |
+| `triage` | 清单，每项选 做 / 推迟 / 不做（可用 `options` 换成别的） | `items[{id,title,desc}]` |
+| `swipe` | 卡片一张张过，左划不要、右划要（`options` 第一个是左、最后一个是右） | `items[{id,title,desc}]` |
+| `checklist` | 打卡清单，带进度条 | `items[{id,title,desc}]` |
+| `rank` | 拖动排出先后 | `items[{id,title,desc}]` |
+| `slider` | 拖滑块（预算、意愿程度） | `min, max, step, value, unit, minLabel, maxLabel` |
+| `number` | 加减数字（人数、数量） | `min, max, step, value, unit` |
+| `date` | 选日期，`"time": true` 连时间 | |
+| `form` | 一次填几项 | `fields[{label, type: text/number/date/time/select/toggle, options}]` |
+
+- 每个都带“稍后再说”和备注框。`id` 请写固定值。
+- 放在单独的版面里（如“待你拍板”，`order` 设小一点排前面）。一天不超过 5 件。
+- 写清背景、期限和你的推荐，让读者不用再查就能定。
+- 读结果：`GET /api/decisions?days=7`（**只认总编密钥**），返回 `answered`（带选择和备注）和 `pending`（还没定）。出报前先读一次：已答的照办或回报进展，没答且还重要的，用同一个 `id` 再放一次。
+
 ## 写稿前：查重和看反馈
 
 ### 防重复
@@ -255,6 +291,7 @@ curl -H "Authorization: Bearer $TOKEN" "https://news.qnjyxh.xyz/api/feedback?day
 | type | 默认 span | 用途 | 字段 |
 |---|---|---|---|
 | `quiz` | 4 | 每日一题（点击揭晓） | `question, options[], answer(从0开始), explain` |
+| `decide` | 6 | 让读者拍板（见上文“决断版块”） | `title, mode, options/items` |
 | `poll` | 4 | 投票（结果存在本机） | `title, question, options[{text, votes}]` |
 | `flashcard` | 4 | 翻面记忆卡 | `title, cards[{front, hint, back}]` |
 | `crossword` | 6 | 填字游戏（可输入中文、检查、揭晓） | `title, grid[每行一个字符串，# 为黑格], across[], down[]` |
