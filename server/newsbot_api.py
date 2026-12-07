@@ -720,7 +720,7 @@ def decisions(days):
 
 
 # ---------------------------------------------------------------- 稿件池：记者交稿，总编按稿件 id 编排
-MAX_POOL = 300
+MAX_POOL = 1000
 POOL_TEXT = ("topic", "title", "summary", "source", "url", "why", "kicker", "deck", "tag")
 
 
